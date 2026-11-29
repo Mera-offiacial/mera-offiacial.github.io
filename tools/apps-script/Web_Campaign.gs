@@ -132,7 +132,7 @@ function campProducts_(brand) {
 function campSales_(c, brand, entries, free) {
   const skus = {}, nameOf = {};
   entries.forEach(e => { if (e.status === 'Approved' || e.applied) e.skus.forEach(s => { skus[s] = 1; nameOf[s] = e.product; }); });
-  const out = { pcs: 0, orders: 0, gross: 0, fee: 0, feeFull: 0, free: free, daily: [], products: [] };
+  const out = { pcs: 0, orders: 0, gross: 0, fee: 0, feeFull: 0, free: free, daily: [], products: [], byOrder: {} };
   const sh = webSS_().getSheetByName('Web Orders');
   const days = {}; for (let t = c.start; t <= c.end; t += 864e5) days[campYmd_(t)] = { date: campYmd_(t), pcs: 0, amount: 0 };
   if (sh && sh.getLastRow() > 1 && Object.keys(skus).length) {
@@ -151,7 +151,7 @@ function campSales_(c, brand, entries, free) {
       items.forEach(it => {
         const s = String(it.sku || '').trim().toUpperCase(); if (!skus[s]) return;
         const q = Math.max(0, Math.floor(bstNum_(it.qty) || 0)), unit = bstNum_(it.unit);
-        for (let i = 0; i < q; i++) pieces.push({ at, sku: s, unit });
+        for (let i = 0; i < q; i++) pieces.push({ at, sku: s, unit, order: String(r[0]) });
         if (q) ords[String(r[0])] = 1;
       });
     });
@@ -160,6 +160,7 @@ function campSales_(c, brand, entries, free) {
     pieces.forEach((p, i) => {
       const rate = (i < c.feeCount ? c.feeFirst : c.feeRest) / 100;
       out.pcs++; out.gross += p.unit; out.feeFull += p.unit * rate;
+      out.byOrder[p.order] = (out.byOrder[p.order] || 0) + p.unit * rate;
       const d = days[campYmd_(p.at)]; if (d) { d.pcs++; d.amount += p.unit; }
       const k = nameOf[p.sku]; byP[k] = byP[k] || { name: k, sold: 0, amount: 0 }; byP[k].sold++; byP[k].amount += p.unit;
     });
@@ -169,6 +170,26 @@ function campSales_(c, brand, entries, free) {
   const r2 = x => Math.round(x * 100) / 100;
   out.gross = r2(out.gross); out.feeFull = r2(out.feeFull); out.fee = free ? 0 : out.feeFull; out.net = r2(out.gross - out.fee);
   out.daily = Object.keys(days).sort().map(k => days[k]);
+  Object.keys(out.byOrder).forEach(k => { out.byOrder[k] = free ? 0 : r2(out.byOrder[k]); });
+  return out;
+}
+
+/* ---------- รอบโอนเงิน: ค่าบริการแคมเปญของออเดอร์ (Web_Payout.gs เรียกตอนสร้างแถว Brand Payouts) ----------
+ * สูตรเดียวกับหน้ายอดขายของแบรนด์: นับชิ้นตามเวลาจ่ายเงิน · ชิ้นที่ 1–5 ของแบรนด์ = Fee First % · ต่อจากนั้น Fee Rest %
+ * คิดเฉพาะสินค้าที่อนุมัติเข้าแคมเปญ + จ่ายเงินช่วงแคมเปญ · ไม่รวมค่าส่ง · คืน { fee, camps: ['CP-001'] } */
+function campOrderFee_(orderId, brand) {
+  const id = String(orderId || ''), out = { fee: 0, camps: [] };
+  if (!id || !brand) return out;
+  const all = campEntries_();
+  campList_().filter(c => !/^draft$/i.test(c.status)).forEach(c => {
+    const mine = all.filter(e => e.camp === c.id && bstNorm_(e.brand) === bstNorm_(brand));
+    if (!mine.some(e => e.status === 'Approved' || e.applied)) return;
+    const regAt = mine.reduce((m, e) => e.submittedAt && (!m || e.submittedAt < m) ? e.submittedAt : m, 0);
+    const free = !!c.freeUntil && !!regAt && regAt <= c.freeUntil;
+    const f = campSales_(c, brand, mine, free).byOrder[id] || 0;
+    if (f > 0) { out.fee += f; out.camps.push(c.id); }
+  });
+  out.fee = Math.round(out.fee * 100) / 100;
   return out;
 }
 

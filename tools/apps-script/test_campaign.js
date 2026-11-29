@@ -177,6 +177,17 @@ const NK = 'narriskey0000000000000000000000a', KK = 'komekey00000000000000000000
   t('free → fee 0', s.free === true && s.fee === 0 && s.net === s.gross);
   t('daily', s.daily.find(d => d.date === '2026-12-04').pcs === 2 && s.daily.find(d => d.date === '2026-12-05').pcs === 3);
   t('per product', s.products[0].name === 'Hobo Bag' && s.products[0].sold === 3);
+  // รอบโอน: ค่าบริการรายออเดอร์ รวมกันเท่ายอดในหน้ายอดขาย
+  const of = id => w.ctx.campOrderFee_(id, 'Narris');
+  const r2 = x => Math.round(x * 100) / 100;
+  t('payout fee 0 when registered before Free Until', of('MO-1').fee === 0, of('MO-1'));
+  const fu = w.sheets['Campaigns'].rows[1][4]; w.sheets['Campaigns'].rows[1][4] = '';   // ไม่มีช่วงยกเว้น = หักทุกแบรนด์ (ตั้งค่าจริงตอนนี้)
+  t('payout fee MO-1 (2 ชิ้นแรก 5%)', of('MO-1').fee === r2(757 * 2 * 0.05) && of('MO-1').camps[0] === 'CP-001', of('MO-1'));
+  t('payout fee MO-2 (ชิ้น 3-5 5%)', of('MO-2').fee === r2(249 * 3 * 0.05), of('MO-2'));
+  t('payout fee MO-4 (ชิ้นที่ 6 4%)', of('MO-4').fee === r2(757 * 0.04), of('MO-4'));
+  t('payout fee sums to sales page', r2(of('MO-1').fee + of('MO-2').fee + of('MO-4').fee) === s.feeFull);
+  t('payout fee: before start / pending slip / other brand = 0', of('MO-5').fee === 0 && of('MO-3').fee === 0 && w.ctx.campOrderFee_('MO-1', 'Kome.offi').fee === 0);
+  w.sheets['Campaigns'].rows[1][4] = fu;
   // คูปอง
   t('coupon check live sku', w.ctx.campHasCampaignSku_(['mra078']) === true && w.ctx.campHasCampaignSku_(['MRA034']) === false);
   // ไม่ผ่านระหว่างแคมเปญ → คืนราคา
