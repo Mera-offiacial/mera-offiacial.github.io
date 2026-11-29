@@ -94,10 +94,10 @@ const NK = 'narriskey0000000000000000000000a', KK = 'komekey00000000000000000000
 { const w = world();
   const save = (items, extra) => w.call(Object.assign({ action: 'brandCampaignSave', key: NK, campaignId: 'CP-001', agree: true, items }, extra || {}));
   t('need agree', save([{ product: 'Hobo Bag', mode: 'fixed', online: 990 }], { agree: false }).code === 'CAMP_AGREE');
-  t('need online', save([{ product: 'Hobo Bag', mode: 'fixed' }]).code === 'CAMP_BAD');
-  t('fixed not below online', /ต่ำกว่าราคาออนไลน์/.test(save([{ product: 'Hobo Bag', mode: 'fixed', online: 700 }]).error));
   t('own not below mera', /ต่ำกว่าราคาบนมีร่า/.test(save([{ product: 'Soft Boston', mode: 'own', price: 300, online: 400 }]).error));
-  t('own equal online', /ออนไลน์/.test(save([{ product: 'Soft Boston', mode: 'own', price: 280, online: 280 }]).error));
+  w.sheets['Product Database'].rows.find(r => r[0] === 'MRA123')[6] = '';
+  t('no orig → error', /ยังไม่มีราคาเต็ม/.test(save([{ product: 'Soft Boston', mode: 'own', price: 200 }]).error));
+  w.sheets['Product Database'].rows.find(r => r[0] === 'MRA123')[6] = 990;
   t('out of stock', /หมดสต็อก/.test(save([{ product: 'Merlin', mode: 'own', price: 200, online: 300 }]).error));
   t('not yours', /ไม่ใช่สินค้า/.test(save([{ product: 'Ruby skirt', mode: 'own', price: 200, online: 300 }]).error));
   t('bad camp', w.call({ action: 'brandCampaignSave', key: NK, campaignId: 'CP-9', agree: true, items: [] }).code === 'CAMP_NONE');
@@ -107,7 +107,7 @@ const NK = 'narriskey0000000000000000000000a', KK = 'komekey00000000000000000000
   t('2 entries', w.sheets['Campaign Entries'].rows.length === 3);
   t('fixed price 757', w.ent('CE-0001', 'Campaign Price') === 757 && w.ent('CE-0001', 'Mode') === 'Fixed');
   t('skus stored', w.ent('CE-0001', 'SKUs') === 'MRA078, MRA079');
-  t('own 249', w.ent('CE-0002', 'Campaign Price') === 249 && w.ent('CE-0002', 'Online Price') === 290);
+  t('own 249', w.ent('CE-0002', 'Campaign Price') === 249 && w.ent('CE-0002', 'Online Price') === 990);
   t('pending', w.ent('CE-0002', 'Status') === 'Pending');
   t('admin notified', w.pushes.length === 1 && w.pushes[0].to === 'Cadmin' && /Hobo Bag 890 → 757/.test(w.pushes[0].messages[0].text), w.pushes[0]);
   t('view entries', r.campaigns[0].entries['hobo bag'].status === 'Pending' && r.campaigns[0].entries['soft boston'].price === 249);
@@ -203,10 +203,18 @@ const NK = 'narriskey0000000000000000000000a', KK = 'komekey00000000000000000000
   w.setNow(BKK(2026, 12, 16, 1)); w.ctx.campTick();
   t('manual price kept', w.price('MRA123') === 199 && /เช็กเอง/.test(w.ent('CE-0001', 'Result')));
 }
-// ไม่มีส่วนลดมีร่า
+// ราคาออนไลน์ = ราคาเต็มในชีต (แบรนด์ส่งมาก็ไม่ใช้)
+{ const w = world();
+  const r = w.call({ action: 'brandCampaignSave', key: NK, campaignId: 'CP-001', agree: true, items: [{ product: 'Hobo Bag', mode: 'fixed', online: 1 }, { product: 'Soft Boston', mode: 'own', price: 299 }] });
+  t('online from orig', r.ok && w.ent('CE-0001', 'Online Price') === 1690 && w.ent('CE-0002', 'Online Price') === 990, r);
+  w.sheets['Product Database'].rows.find(r => r[0] === 'MRA078')[7] = 1700; w.sheets['Product Database'].rows.find(r => r[0] === 'MRA079')[7] = 1700;
+  const r2 = w.call({ action: 'brandCampaignSave', key: NK, campaignId: 'CP-001', agree: true, clientRef: 'q', items: [{ product: 'Hobo Bag', mode: 'own', price: 1690 }] });
+  t('own must be below orig', /ต่ำกว่าราคาเต็ม/.test(r2.error), r2);
+}
+// ไม่มีราคาที่แนะนำ
 { const w = world(); w.sheets['Campaigns'].rows[1][8] = '';
   const r = w.call({ action: 'brandCampaignSave', key: NK, campaignId: 'CP-001', agree: true, items: [{ product: 'Hobo Bag', mode: 'fixed', online: 990 }] });
-  t('no fixed option', /ไม่มีส่วนลดมีร่า/.test(r.error), r);
+  t('no fixed option', /ไม่มีราคาที่แนะนำ/.test(r.error), r);
 }
 // Status Draft → แบรนด์ไม่เห็น
 { const w = world(); w.sheets['Campaigns'].rows[1][2] = 'Draft';

@@ -40,7 +40,7 @@ def route(r):
             for it in b['items']:
                 p=[x for x in PRODS if x['name']==it['product']][0]
                 price=round(p['price']*0.85) if it['mode']=='fixed' else it['price']
-                ent[it['product'].lower()]={'id':'CE-1','status':'Pending','mode':it['mode'],'price':price,'online':it['online'],'meraPrice':p['price'],'note':'','applied':False}
+                ent[it['product'].lower()]={'id':'CE-1','status':'Pending','mode':it['mode'],'price':price,'online':p['orig'],'meraPrice':p['price'],'note':'','applied':False}
             st['camp']['entries']=ent; st['camp']['registeredAt']=NOW
             out=dict(view(),saved=len(ent),notified=True)
     else: out={'ok':False,'code':'BAD_ACTION','error':'x'}
@@ -58,7 +58,14 @@ with sync_playwright() as p:
     check('banner on ship tab', 'ช้อปได้ไม่ต้องรองาน Sale' in pg.inner_text('.cban') and 'ไม่หักค่าบริการ' in pg.inner_text('.cban'))
     pg.click('[data-v=stock]'); pg.wait_for_timeout(300)
     check('banner on stock tab', pg.locator('.cban').count()==1)
+    pg.locator('.cban').screenshot(path='/tmp/c_ban.png')
+    check('big banner', pg.locator('.cban img').count()==1 and 'เลือกรุ่นเลย' in pg.inner_text('.cban') and pg.locator('.cban .ttl em').inner_text()=='Sale')
     pg.click('.cban'); pg.wait_for_selector('.chero')
+    check('popup shows', pg.locator('.cpop').count()==1 and 'ไม่หักค่าบริการ' in pg.inner_text('.cpop') and 'ปิดสิทธิ์ในอีก' in pg.inner_text('.cpop'))
+    pg.screenshot(path='/tmp/c0_pop.png')
+    pg.click('.cpop .later'); check('popup closes', pg.locator('.cpop').count()==0)
+    pg.click('[data-a=campBack]'); pg.click('.cban'); pg.wait_for_selector('.chero')
+    check('popup once per day', pg.locator('.cpop').count()==0)
     check('hero', 'ช้อปได้ไม่ต้องรองาน Sale' in pg.inner_text('.chero'))
     check('fees 5/4 + example', '5%' in pg.inner_text('.fees') and '4%' in pg.inner_text('.fees') and '15 บาท' in pg.inner_text('.fees') and '12 บาท' in pg.inner_text('.fees'))
     check('vat note', 'VAT' in pg.inner_text('main'))
@@ -67,16 +74,16 @@ with sync_playwright() as p:
     check('no bar yet', pg.locator('.sbar').count()==0)
     pg.click('.cprod >> nth=0 >> .ctick')
     check('ticked opens body', pg.locator('.cprod >> nth=0 >> .cbody').count()==1)
-    check('needs online', 'กรอกราคาออนไลน์' in pg.inner_text('#cr-0'))
-    check('bar shows, send disabled', pg.locator('.sbar').count()==1 and pg.locator('.sbar .btn').is_disabled())
-    pg.fill('#cx-on-0','700'); check('fixed above online → error', 'ต่ำกว่าราคาออนไลน์' in pg.inner_text('#cr-0'))
-    check('typing keeps focus', pg.evaluate("document.activeElement.id")=='cx-on-0')
-    pg.fill('#cx-on-0','890'); check('fixed ok 757', '757' in pg.inner_text('#cr-0') and 'ถูกกว่าราคาออนไลน์' in pg.inner_text('#cr-0'), pg.inner_text('#cr-0'))
+    check('no online input', pg.locator('#cx-on-0').count()==0 and 'ราคาเต็ม' in pg.inner_text('.cprod >> nth=0') and '1,690' in pg.inner_text('.cprod >> nth=0'))
+    check('recommended label', 'ราคาที่แนะนำ −15%' in pg.inner_text('.modes') and 'ส่วนลดมีร่า' not in pg.inner_text('main'))
+    check('bar shows, needs agree', pg.locator('.sbar').count()==1 and pg.locator('.sbar .btn').is_disabled())
+    check('fixed ok 757', '757' in pg.inner_text('#cr-0') and 'ถูกกว่าราคาเต็ม' in pg.inner_text('#cr-0') and 'ราคาที่แนะนำ' in pg.inner_text('#cr-0'), pg.inner_text('#cr-0'))
     check('fee waived text', 'ยกเว้น' in pg.inner_text('#cr-0'))
     pg.click('.cprod >> nth=1 >> .ctick'); pg.click('[data-a=campMode][data-k="soft boston"][data-v=own]')
-    pg.fill('#cx-on-1','290'); pg.fill('#cx-pr-1','300')
+    pg.fill('#cx-pr-1','300')
     check('own ≥ mera → error', 'ต่ำกว่าราคาบนมีร่า' in pg.inner_text('#cr-1'))
     check('bar counts bad', 'ยังไม่ผ่าน 1' in pg.inner_text('.sbar .btn'), pg.inner_text('.sbar'))
+    check('typing keeps focus', pg.evaluate("document.activeElement.id")=='cx-pr-1')
     pg.fill('#cx-pr-1','249'); check('own ok', '249' in pg.inner_text('#cr-1'))
     check('need agree', 'ติ๊กยืนยัน' in pg.inner_text('.sbar .btn') and pg.locator('.sbar .btn').is_disabled())
     pg.check('#cagree'); check('agree enables', not pg.locator('.sbar .btn').is_disabled() and 'ส่งให้มีร่าตรวจ 2 รุ่น' in pg.inner_text('.sbar .btn'))
@@ -86,9 +93,9 @@ with sync_playwright() as p:
     pg.click('.sbar .btn'); pg.wait_for_selector('.err')
     check('server error shown', 'ราคาบนมีร่าต้องต่ำกว่า' in pg.inner_text('.err'))
     st['fail']=None
-    pg.fill('#cx-on-0','990'); pg.click('.sbar .btn'); pg.wait_for_selector('.toast')
+    pg.fill('#cx-pr-1','248'); pg.click('.sbar .btn'); pg.wait_for_selector('.toast')
     sv=[x for x in st['calls'] if x.get('action')=='brandCampaignSave'][-1]
-    check('save payload', sv['campaignId']=='CP-001' and sv['agree'] is True and sv['items']==[{'product':'Hobo Bag','mode':'fixed','price':None,'online':990},{'product':'Soft Boston','mode':'own','price':249,'online':290}], sv)
+    check('save payload', sv['campaignId']=='CP-001' and sv['agree'] is True and sv['items']==[{'product':'Hobo Bag','mode':'fixed','price':None},{'product':'Soft Boston','mode':'own','price':248}], sv)
     refs=[x['clientRef'] for x in st['calls'] if x.get('action')=='brandCampaignSave']
     check('new ref after edit', len(set(refs))==2, refs)
     check('after save pending pills', pg.locator('.pill.wait').count()==2 and pg.locator('.sbar').count()==0)

@@ -7,7 +7,7 @@
  *
  * กติกา (Palm 27 พ.ย. 2026)
  *  - แบรนด์ที่เข้าร่วมแล้วติ๊กรุ่นที่อยากโปรโมตได้เลย (ทีละสินค้า = ทุกสี/ไซซ์ของสินค้านั้น) · ใช้สต็อกที่มีอยู่
- *  - ทุกชิ้นต้องกรอกราคาออนไลน์ของแบรนด์ช่วงแคมเปญ
+ *  - ราคาออนไลน์ของแบรนด์ = ราคาเต็ม (Original Price) ใน Product Database · แบรนด์ไม่ต้องกรอก แก้ไม่ได้ (Palm 29 พ.ย.)
  *  - ราคาแคมเปญ 2 แบบ: ส่วนลดมีร่า (% ในแท็บ Campaigns คิดจากราคาบนมีร่าตอนนี้) หรือแบรนด์ตั้งเอง
  *    ต้องต่ำกว่าราคาบนมีร่าตอนนี้ และต่ำกว่าราคาออนไลน์ของแบรนด์
  *  - มีร่าอนุมัติทุกชิ้น: แท็บ Campaign Entries → Status = Approved / Rejected (ใส่เหตุผลใน Admin Note ก่อนเลือก Rejected)
@@ -221,14 +221,14 @@ function campSave_(b) {
       if (want[k]) return;
       const base = old && old.applied === 'Applied' ? old.before : p.price;   // ขึ้นราคาแคมเปญแล้ว → ใช้ราคาก่อนแคมเปญ
       const mode = it.mode === 'own' ? 'own' : 'fixed';
-      if (mode === 'fixed' && !(c.fixedPct > 0)) return problems.push(p.name + ': แคมเปญนี้ไม่มีส่วนลดมีร่า ตั้งราคาเองนะคะ');
-      const online = Math.round(bstNum_(it.online));
+      if (mode === 'fixed' && !(c.fixedPct > 0)) return problems.push(p.name + ': แคมเปญนี้ไม่มีราคาที่แนะนำ ตั้งราคาเองนะคะ');
+      const online = Math.round(p.orig || 0);   // ราคาออนไลน์ของแบรนด์ = ราคาเต็มในชีต (แบรนด์ไม่ต้องกรอก)
       const price = mode === 'fixed' ? Math.round(base * (1 - c.fixedPct / 100)) : Math.round(bstNum_(it.price));
       if (!old && p.left <= 0) return problems.push(p.name + ': หมดสต็อก เติมสต็อกก่อนจึงเข้าแคมเปญได้');
-      if (!(online > 0) || online > 100000) return problems.push(p.name + ': กรอกราคาออนไลน์ของแบรนด์ช่วงแคมเปญ');
+      if (!(online > 0)) return problems.push(p.name + ': ยังไม่มีราคาเต็มในระบบ แจ้งทีม Mera ก่อนนะคะ');
       if (!(price > 0)) return problems.push(p.name + ': ใส่ราคาแคมเปญ');
       if (price >= base) return problems.push(p.name + ': ราคาแคมเปญต้องต่ำกว่าราคาบนมีร่าตอนนี้ (' + base + ' บาท)');
-      if (price >= online) return problems.push(p.name + ': ราคาบนมีร่าต้องต่ำกว่าราคาออนไลน์ของแบรนด์ (' + online + ' บาท)');
+      if (price >= online) return problems.push(p.name + ': ราคาแคมเปญต้องต่ำกว่าราคาเต็มของแบรนด์ (' + online + ' บาท)');
       want[k] = { p, mode, price, online, base, old };
     });
     if (problems.length) { const e = webErr_('CAMP_BAD', problems.join(' · ')); e.items = problems; throw e; }
@@ -238,8 +238,8 @@ function campSave_(b) {
     Object.keys(want).forEach(k => {
       const w = want[k], o = w.old;
       if (o && o.mode === w.mode && o.price === w.price && o.online === w.online) return;   // ไม่เปลี่ยน = คงสถานะเดิม
-      const label = '• ' + w.p.name + ' ' + w.base + ' → ' + w.price + ' บาท (' + (w.mode === 'own' ? 'ตั้งเอง' : 'ส่วนลดมีร่า −' + c.fixedPct + '%') +
-        ' · ออนไลน์แบรนด์ ' + w.online + ')';
+      const label = '• ' + w.p.name + ' ' + w.base + ' → ' + w.price + ' บาท (' + (w.mode === 'own' ? 'ตั้งเอง' : 'ราคาที่แนะนำ −' + c.fixedPct + '%') +
+        ' · ราคาเต็ม ' + w.online + ')';
       if (o) {
         if (o.applied === 'Applied') toRestore.push(o);
         campSet_(sh, o.row, { 'SKUs': w.p.skus.join(', '), 'Mera Price': w.base, 'Online Price': w.online, 'Mode': w.mode === 'own' ? 'Own' : 'Fixed',
