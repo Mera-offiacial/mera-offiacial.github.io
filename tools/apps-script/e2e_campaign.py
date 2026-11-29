@@ -31,7 +31,7 @@ def view(): return {'ok':True,'brand':'Narris','now':NOW,'campaigns':[st['camp']
 def route(r):
     b=json.loads(r.request.post_data or '{}'); a=b.get('action'); st['calls'].append(b)
     if a=='brandOrders': out=ORDERS
-    elif a=='brandProducts': out={'ok':True,'brand':'Narris','products':[],'maxAdd':100,'categories':[],'formUrl':''}
+    elif a=='brandProducts': out={'ok':True,'brand':'Narris','products':[],'maxAdd':100,'categories':[],'formUrl':'https://docs.google.com/forms/d/e/x/viewform'}
     elif a=='brandCampaign': out={'ok':False,'code':'BAD_ACTION','error':'x'} if st['off'] else view()
     elif a=='brandCampaignSave':
         if st['fail']: out={'ok':False,'code':'CAMP_BAD','error':st['fail']}
@@ -106,6 +106,22 @@ with sync_playwright() as p:
     pg.click('.cprod >> nth=1 >> .ctick')
     check('withdraw pill', 'จะถอนออก' in pg.inner_text('.cprod >> nth=1') and 'ถอนออก 1' in pg.inner_text('.sbar'))
     pg.click('[data-a=campReset]'); check('reset', pg.locator('.sbar').count()==0 and pg.locator('.cprod.on').count()==2)
+    # ไกด์ 3 ขั้น
+    pg.click('.gcard'); pg.wait_for_selector('.gstep')
+    check('guide 3 steps', pg.locator('.gstep').count()==3 and pg.locator('.gstep.cur').count()==1 and 'ลงสินค้าผ่านฟอร์ม' in pg.inner_text('.gstep.cur'))
+    pg.wait_for_selector('.gstep.cur a.btn')
+    check('form link', 'docs.google.com/forms' in pg.locator('.gstep.cur a.btn').get_attribute('href'))
+    pg.click('[data-a=gNext]'); check('step 2', 'รอระบบสร้างสินค้า' in pg.inner_text('.gstep.cur'))
+    pg.click('[data-a=gCheck]'); pg.wait_for_selector('.gstep.cur .note')
+    check('not found yet', 'ยังไม่เจอสินค้าใหม่' in pg.inner_text('.gstep.cur'))
+    PRODS.append({'name':'Jolie Mini','price':450,'orig':1190,'left':10,'skus':['MRA200'],'img':IMG})
+    pg.click('[data-a=gCheck]'); pg.wait_for_selector('.gfound')
+    check('found new', 'Jolie Mini' in pg.inner_text('.gfound'))
+    pg.screenshot(path='/tmp/c_guide.png', full_page=True)
+    pg.click('[data-a=gNext]'); check('step 3', 'ติ๊กเข้าแคมเปญ' in pg.inner_text('.gstep.cur'))
+    pg.click('[data-a=gPick]'); pg.wait_for_selector('.cprod')
+    check('new product ticked', pg.locator('.cprod.on').count()==3 and 'Jolie Mini' in pg.inner_text('.cprod.on >> nth=2'))
+    pg.click('[data-a=campReset]'); PRODS.pop()
     # rejected + note
     st['camp']['entries']['soft boston']['status']='Rejected'; st['camp']['entries']['soft boston']['note']='ร้านออนไลน์ลดเหลือ 240'
     pg.click('[data-a=reload]'); pg.wait_for_function("document.body.innerText.indexOf('ร้านออนไลน์ลดเหลือ 240')>=0")
