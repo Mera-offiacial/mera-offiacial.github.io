@@ -19,8 +19,8 @@ def daily(n=12, sold=None):
     return out
 def camp(**kw):
     c={'id':'CP-001','name':'ช้อปได้ไม่ต้องรองาน Sale','description':'เลือกรุ่นที่อยากโปรโมต','phase':'soon','canRegister':True,
-       'registerFrom':NOW-DAY,'freeUntil':NOW+5*DAY,'registerUntil':NOW+15*DAY,'start':NOW+6*DAY,'end':NOW+17*DAY,'fixedPct':15,
-       'fee':{'first':5,'count':5,'rest':4},'free':True,'registeredAt':0,'entries':{},
+       'registerFrom':NOW-DAY,'freeUntil':0,'registerUntil':NOW+5*DAY,'start':NOW+6*DAY,'end':NOW+17*DAY,'fixedPct':15,
+       'fee':{'first':5,'count':5,'rest':4},'free':False,'registeredAt':0,'entries':{},
        'sales':{'pcs':0,'orders':0,'gross':0,'fee':0,'feeFull':0,'net':0,'free':True,'daily':daily(),'products':[]}}
     c.update(kw); return c
 PRODS=[{'name':'Hobo Bag','price':890,'orig':1690,'left':35,'skus':['MRA078','MRA079'],'img':IMG},
@@ -55,13 +55,14 @@ with sync_playwright() as p:
     pg=c.new_page(); pg.on('dialog', lambda d: d.accept())
     errs=[]; pg.on('pageerror', lambda e: errs.append(str(e)))
     pg.goto(BASE+'#k='+KEY); pg.wait_for_selector('.cban')
-    check('banner on ship tab', 'ช้อปได้ไม่ต้องรองาน Sale' in pg.inner_text('.cban') and 'ไม่หักค่าบริการ' in pg.inner_text('.cban'))
+    check('banner on ship tab', 'ช้อปได้ไม่ต้องรองาน Sale' in pg.inner_text('.cban') and 'ปิดรับสมัคร' in pg.inner_text('.cban') and 'ไม่หักค่าบริการ' not in pg.inner_text('.cban'))
+    check('free-listing banner', 'ลงสินค้าขายเพิ่ม ไม่มีค่าบริการ' in pg.inner_text('.lban'))
     pg.click('[data-v=stock]'); pg.wait_for_timeout(300)
     check('banner on stock tab', pg.locator('.cban').count()==1)
     pg.locator('.cban').screenshot(path='/tmp/c_ban.png')
     check('big banner', pg.locator('.cban img').count()==1 and 'เลือกรุ่นเลย' in pg.inner_text('.cban') and pg.locator('.cban .ttl em').inner_text()=='Sale')
     pg.click('.cban'); pg.wait_for_selector('.chero')
-    check('popup shows', pg.locator('.cpop').count()==1 and 'ไม่หักค่าบริการ' in pg.inner_text('.cpop') and 'ปิดสิทธิ์ในอีก' in pg.inner_text('.cpop'))
+    check('popup shows', pg.locator('.cpop').count()==1 and 'ปิดรับสมัคร' in pg.inner_text('.cpop') and 'ปิดรับสมัครในอีก' in pg.inner_text('.cpop') and 'ไม่หักค่าบริการ' not in pg.inner_text('.cpop'))
     pg.screenshot(path='/tmp/c0_pop.png')
     pg.click('.cpop .later'); check('popup closes', pg.locator('.cpop').count()==0)
     pg.click('[data-a=campBack]'); pg.click('.cban'); pg.wait_for_selector('.chero')
@@ -78,7 +79,8 @@ with sync_playwright() as p:
     check('recommended label', 'ราคาที่แนะนำ −15%' in pg.inner_text('.modes') and 'ส่วนลดมีร่า' not in pg.inner_text('main'))
     check('bar shows, needs agree', pg.locator('.sbar').count()==1 and pg.locator('.sbar .btn').is_disabled())
     check('fixed ok 757', '757' in pg.inner_text('#cr-0') and 'ถูกกว่าราคาเต็ม' in pg.inner_text('#cr-0') and 'ราคาที่แนะนำ' in pg.inner_text('#cr-0'), pg.inner_text('#cr-0'))
-    check('fee waived text', 'ยกเว้น' in pg.inner_text('#cr-0'))
+    check('fee charged text', 'ค่าบริการ 5%' in pg.inner_text('#cr-0') and 'ยกเว้น' not in pg.inner_text('#cr-0') and '719.15' in pg.inner_text('#cr-0'), pg.inner_text('#cr-0'))
+    check('fee box pill', 'ทุกแบรนด์ที่เข้าร่วม' in pg.inner_text('main'))
     pg.click('.cprod >> nth=1 >> .ctick'); pg.click('[data-a=campMode][data-k="soft boston"][data-v=own]')
     pg.fill('#cx-pr-1','300')
     check('own ≥ mera → error', 'ต่ำกว่าราคาบนมีร่า' in pg.inner_text('#cr-1'))
