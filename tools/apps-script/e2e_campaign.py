@@ -79,7 +79,7 @@ with sync_playwright() as p:
     check('no bar yet', pg.locator('.sbar').count()==0)
     pg.click('.cprod >> nth=0 >> .ctick')
     check('tour step 2 after tick', '2/4' in pg.inner_text('.coach') and pg.locator('.modes.hl').count()==1)
-    pg.screenshot(path='/tmp/c_tour2.png', full_page=True)
+    pg.locator('.coach').first.scroll_into_view_if_needed(); pg.screenshot(path='/tmp/c_tour2.png')
     pg.click('.coach .nx'); check('tour step 3', '3/4' in pg.inner_text('.coach') and pg.locator('.cres.hl').count()==1)
     pg.click('.coach .nx'); check('tour step 4 in bar', '4/4' in pg.inner_text('.sbar .coach'))
     pg.screenshot(path='/tmp/c_tour4.png')
