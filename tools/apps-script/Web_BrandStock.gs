@@ -632,3 +632,113 @@ function bstDetailsRow_(adm, brand, findName, newName, vals, onlyBlank) {
   });
   if (ix('Updated At') >= 0) t.getRange(at, ix('Updated At') + 1).setValue(new Date());
 }
+
+/* ---------- พิมพ์ "#register ชื่อแบรนด์" ในกลุ่ม LINE → ลงทะเบียนกลุ่ม + ตอบลิงก์หน้าแบรนด์ (Palm 30 พ.ย.) ----------
+ * doPost (brand notification.gs) เรียกแทน registerBrandGroup_ เดิม:
+ *   if (typeof bstRegisterInGroup_ === 'function') bstRegisterInGroup_(event, brandName); else registerBrandGroup_(brandName, event.source.groupId);
+ * - หาแบรนด์ใน Brand Master (ชื่อตรง ไม่สนตัวพิมพ์เล็ก/ใหญ่) · ไม่เจอ → สร้างแถวใหม่ให้เอง (Active TRUE) + แจ้งกลุ่มแอดมิน 🆕
+ * - กลุ่มนี้ผูกกับแบรนด์อื่นอยู่แล้ว → ไม่สร้าง ไม่ผูก · Active = FALSE → ไม่ส่งลิงก์ แจ้งแอดมิน
+ * - แบรนด์ผูกกับกลุ่มอื่นอยู่แล้ว → ไม่ลงทะเบียน ไม่ส่งลิงก์ แจ้งกลุ่มแอดมินให้เช็ก
+ * - ช่อง LINE Group ID ว่าง → ใส่กลุ่มนี้ให้ · ยังไม่มี Portal Key → สร้างให้
+ * - พิมพ์ในกลุ่มแอดมิน → ตอบลิงก์ให้ทีมส่งต่อ ไม่ผูกกลุ่มแอดมินเป็นกลุ่มแบรนด์
+ * - ทำงานเฉพาะในกลุ่ม (doPost เรียกเฉพาะ source.type = group) · แชตส่วนตัวไม่ส่งลิงก์ */
+function bstRegisterInGroup_(ev, brandName) {
+  const gid = String(ev && ev.source && ev.source.groupId || '').trim(), tokenR = ev && ev.replyToken;
+  const admin = String(webProp_('ADMIN_GROUP_ID', '') || '').trim(), inAdmin = !!admin && gid === admin;
+  const name = String(brandName || '').trim();
+  const say = msgs => bstReply_(tokenR, gid, msgs);
+  const alertAdmin = t => { if (admin && !inAdmin) bstNotifyText_(admin, t); };
+  if (!gid) return false;
+  if (!name) { say([{ type: 'text', text: 'พิมพ์ #register ตามด้วยชื่อแบรนด์ เช่น #register Narris ค่ะ' }]); return true; }
+  const sh = webSS_().getSheetByName('Brand Master');
+  const heads = sh ? webHeads_(sh) : [], ix = n => heads.indexOf(n);
+  const cName = ix('Brand Name'), cGroup = ix('LINE Group ID'), cAct = ix('Active');
+  let cKey = ix('Portal Key');
+  const rows = sh && sh.getLastRow() > 1 && cName >= 0 ? sh.getRange(2, 1, sh.getLastRow() - 1, heads.length).getValues() : [];
+  let i = rows.findIndex(r => bstNorm_(r[cName]) === bstNorm_(name));
+  let r = i >= 0 ? rows[i] : null;
+  // กลุ่มนี้ผูกกับแบรนด์อื่นอยู่แล้ว → ไม่สร้าง/ไม่ผูกซ้ำ (กันพิมพ์ชื่อผิดในกลุ่มเดิม)
+  const owner = cGroup >= 0 && !inAdmin ? rows.find(x => String(x[cGroup] || '').trim() === gid) : null;
+  if (owner && bstNorm_(owner[cName]) !== bstNorm_(name)) {
+    say([{ type: 'text', text: 'กลุ่มนี้ลงทะเบียนเป็นแบรนด์ ' + String(owner[cName]).trim() + ' อยู่แล้วค่ะ ถ้าพิมพ์ชื่อผิด พิมพ์ #register ' + String(owner[cName]).trim() + ' ได้เลยนะคะ' }]);
+    alertAdmin('⚠️ #register "' + name + '" ในกลุ่มของ ' + String(owner[cName]).trim() + ' · ระบบไม่ได้สร้าง/เปลี่ยนแบรนด์\nGroup ID: ' + gid);
+    return true;
+  }
+  if (r && cAct >= 0 && !bstOn_(r[cAct], true)) {
+    say([{ type: 'text', text: 'แบรนด์ ' + String(r[cName]).trim() + ' ปิดใช้งานอยู่ในระบบมีร่าค่ะ ทีมมีร่ากำลังเช็กให้นะคะ' }]);
+    alertAdmin('⚠️ #register ' + String(r[cName]).trim() + ' แต่แบรนด์นี้ Active = FALSE ในแท็บ Brand Master · เปิดใช้ (TRUE) แล้วพิมพ์ #register อีกครั้ง\nGroup ID: ' + gid);
+    return true;
+  }
+  let created = false;
+  if (!r) {
+    if (inAdmin || !sh || cName < 0) {
+      say([{ type: 'text', text: 'ยังไม่มีแบรนด์ "' + name + '" ในระบบ · พิมพ์ #register ' + name + ' ในกลุ่ม LINE ของแบรนด์ ระบบจะสร้างให้เอง' }]);
+      return true;
+    }
+    // แบรนด์ใหม่ → สร้างแถวใน Brand Master ให้เลย (Palm 1 ธ.ค.)
+    const nr = new Array(heads.length).fill('');
+    nr[cName] = name;
+    if (cGroup >= 0) nr[cGroup] = gid;
+    if (cAct >= 0) nr[cAct] = 'TRUE';
+    if (cKey >= 0) nr[cKey] = (Utilities.getUuid() + Utilities.getUuid()).replace(/-/g, '').slice(0, 32);
+    sh.appendRow(nr);
+    rows.push(nr); i = rows.length - 1; r = nr; created = true;
+  }
+  const realName = String(r[cName]).trim(), row = i + 2;
+  const current = cGroup >= 0 ? String(r[cGroup] || '').trim() : '';
+  if (!inAdmin) {
+    if (current && current !== gid) {
+      say([{ type: 'text', text: 'แบรนด์ ' + realName + ' ลงทะเบียนกับกลุ่มอื่นไว้แล้วค่ะ ทีมมีร่ากำลังเช็กให้นะคะ' }]);
+      alertAdmin('⚠️ มีคนพิมพ์ #register ' + realName + ' ในกลุ่มที่ไม่ใช่กลุ่มของแบรนด์นี้\nกลุ่มเดิม: ' + current + '\nกลุ่มที่พิมพ์: ' + gid +
+        '\nระบบไม่ได้เปลี่ยนกลุ่มและไม่ได้ส่งลิงก์ · ถ้าตั้งใจย้ายกลุ่ม ให้แก้ช่อง LINE Group ID ในแท็บ Brand Master เป็นกลุ่มใหม่ก่อน แล้วพิมพ์ #register อีกครั้ง');
+      return true;
+    }
+    if (typeof registerBrandGroup_ === 'function') { try { registerBrandGroup_(realName, gid); } catch (e) { console.warn('registerBrandGroup_ ' + e); } }
+    if (cGroup >= 0 && !current) sh.getRange(row, cGroup + 1).setValue(gid);
+  }
+  if (cKey < 0) { sh.getRange(1, heads.length + 1).setValue('Portal Key').setFontWeight('bold'); cKey = heads.length; }
+  let key = String(r[cKey] || '').trim();
+  if (!key) { key = (Utilities.getUuid() + Utilities.getUuid()).replace(/-/g, '').slice(0, 32); sh.getRange(row, cKey + 1).setValue(key); }
+  const url = typeof webBrandPortalUrl_ === 'function' ? webBrandPortalUrl_(key) : 'https://meraofficial.co/brand.html#k=' + key;
+  say([bstPortalCard_(realName, url, inAdmin)]);
+  if (!inAdmin) alertAdmin(created
+    ? '🆕 แบรนด์ใหม่: ' + realName + '\nสร้างแถวในแท็บ Brand Master + ส่งลิงก์หน้าแบรนด์ในกลุ่มแล้ว\nถ้าชื่อสะกดผิด ลบแถวนี้ในชีต แล้วพิมพ์ #register ชื่อที่ถูกในกลุ่มแบรนด์อีกครั้ง'
+    : '✅ ลงทะเบียนกลุ่ม LINE ของ ' + realName + ' แล้ว · ส่งลิงก์หน้าแบรนด์ในกลุ่มให้เรียบร้อย');
+  return true;
+}
+function bstPortalCard_(brand, url, forTeam) {
+  const red = '#841132', ink = '#5e2a37', cream = '#FFFBED';
+  const t = (text, o) => Object.assign({ type: 'text', text: text, wrap: true }, o || {});
+  return { type: 'flex', altText: forTeam ? 'ลิงก์หน้าแบรนด์ ' + brand : 'หน้าแบรนด์ Mera Seller · ' + brand,
+    contents: { type: 'bubble', size: 'kilo', styles: { body: { backgroundColor: cream }, footer: { backgroundColor: cream } },
+      body: { type: 'box', layout: 'vertical', spacing: 'sm', paddingAll: '16px', contents: forTeam ? [
+        t('ลิงก์หน้าแบรนด์ ' + brand, { weight: 'bold', size: 'sm', color: red }),
+        t('ส่งต่อให้เฉพาะแบรนด์ ' + brand + ' เท่านั้น · ลิงก์นี้เห็นออเดอร์และที่อยู่ลูกค้าของแบรนด์', { size: 'xs', color: ink }),
+        t(url, { size: 'xxs', color: '#999999' }),
+      ] : [
+        t(brand + ' ลงทะเบียนสำเร็จ', { weight: 'bold', size: 'md', color: red }),
+        t('กดปุ่มด้านล่างเพื่อเปิดหน้าแบรนด์ Mera Seller', { size: 'sm', color: ink }),
+        { type: 'box', layout: 'vertical', spacing: 'xs', contents: ['ดูออเดอร์', 'จัดการสต็อก', 'สมัครแคมเปญ'].map(x => ({ type: 'box', layout: 'horizontal', spacing: 'sm', contents: [
+          t('•', { size: 'sm', color: red, flex: 0 }), t(x, { size: 'sm', color: ink }) ] })) },
+        t('ลิงก์นี้ใช้เฉพาะแบรนด์ ' + brand + ' กรุณาอย่าส่งต่อ', { size: 'xxs', color: '#767676', margin: 'md' }),
+      ] },
+      footer: { type: 'box', layout: 'vertical', paddingAll: '12px', contents: [
+        { type: 'button', style: 'primary', height: 'sm', color: red, action: { type: 'uri', label: 'เปิดหน้าแบรนด์ Mera Seller', uri: url } },
+      ] } } };
+}
+// ตอบด้วย replyToken (ฟรี ไม่นับโควตา) · ไม่ได้ → push เข้ากลุ่ม
+function bstReply_(replyToken, to, messages) {
+  const token = webProp_('LINE_CHANNEL_ACCESS_TOKEN', '');
+  if (!token) { console.warn('bstReply_: ไม่มี LINE_CHANNEL_ACCESS_TOKEN'); return false; }
+  const send = (path, body) => {
+    const res = UrlFetchApp.fetch('https://api.line.me/v2/bot/message/' + path, { method: 'post', contentType: 'application/json', muteHttpExceptions: true,
+      headers: { Authorization: 'Bearer ' + token }, payload: JSON.stringify(body) });
+    const ok = res.getResponseCode() === 200;
+    if (!ok) console.error('LINE ' + path + ' ' + res.getResponseCode() + ' ' + res.getContentText());
+    return ok;
+  };
+  try {
+    if (replyToken && send('reply', { replyToken: replyToken, messages: messages })) return true;
+    return to ? send('push', { to: to, messages: messages }) : false;
+  } catch (e) { console.error('bstReply_ ' + e); return false; }
+}
