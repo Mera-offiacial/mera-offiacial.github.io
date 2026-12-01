@@ -12,7 +12,8 @@ function world(opts = {}) {
   const rows = BM.map(r => r.slice());
   const sh = { getLastRow: () => rows.length, getRange: (r, c, nr = 1, nc = 1) => { const R = {
     getValues: () => Array.from({ length: nr }, (_, i) => Array.from({ length: nc }, (_, j) => { const v = (rows[r - 1 + i] || [])[c - 1 + j]; return v === undefined ? '' : v; })),
-    setValue: v => { rows[r - 1][c - 1] = v; return R; }, setFontWeight: () => R }; return R; } };
+    setValue: v => { rows[r - 1][c - 1] = v; return R; }, setFontWeight: () => R }; return R; },
+    appendRow: a => { rows.push(a.slice()); } };
   const calls = [], registered = [];
   let uuid = 0;
   const ctx = {
@@ -59,13 +60,34 @@ const cardText = c => JSON.stringify(c.body.messages[0]);
   t('conflict: tells group', /กลุ่มอื่น/.test(JSON.stringify(w.calls.find(c => c.path === 'reply').body)));
   t('conflict: admin alert', w.calls.some(c => c.path === 'push' && c.body.to === 'Cadmin' && /Cother/.test(c.body.messages[0].text)));
 }
-// 4) ไม่พบแบรนด์ / Active FALSE
-{ const w = world(); w.reg('Cx', 'Nobrand');
-  t('unknown: tells group', /ยังไม่พบแบรนด์ "Nobrand"/.test(w.calls.find(c => c.path === 'reply').body.messages[0].text));
-  t('unknown: admin alert', w.calls.some(c => c.path === 'push' && c.body.to === 'Cadmin'));
-  t('unknown: not registered', w.registered.length === 0);
-  const w2 = world(); w2.reg('Cold', 'Oldbrand');
-  t('inactive: no key, no link', w2.rows[3][6] === '' && !w2.calls.some(c => /brand\.html/.test(JSON.stringify(c.body))));
+// 4) แบรนด์ใหม่ (ไม่มีใน Brand Master) → สร้างแถวให้เอง + ตอบลิงก์ + แจ้งแอดมิน 🆕
+{ const w = world(); w.reg('Cnew', 'Caseharden');
+  const nr = w.rows[w.rows.length - 1];
+  t('new brand row created', w.rows.length === 5 && nr[0] === 'Caseharden' && nr[1] === 'Cnew' && nr[2] === 'TRUE' && /^[a-f0-9]{32}$/.test(nr[6]), nr);
+  const rep = w.calls.find(c => c.path === 'reply');
+  t('new brand: card + link', rep && /Caseharden ลงทะเบียนสำเร็จ/.test(cardText(rep)) && cardUrl(rep).endsWith('#k=' + nr[6]));
+  t('new brand: admin 🆕', w.calls.some(c => c.path === 'push' && c.body.to === 'Cadmin' && /🆕 แบรนด์ใหม่: Caseharden/.test(c.body.messages[0].text)));
+  t('new brand: legacy register', w.registered.length === 1 && w.registered[0][0] === 'Caseharden');
+  // พิมพ์ซ้ำ → ไม่สร้างแถวซ้ำ ลิงก์เดิม
+  w.calls.length = 0; w.reg('Cnew', 'caseharden');
+  t('new brand repeat: no duplicate', w.rows.length === 5 && cardUrl(w.calls.find(c => c.path === 'reply')).endsWith(nr[6]));
+  // พิมพ์ชื่อผิดในกลุ่มเดิม → ไม่สร้างแบรนด์ใหม่
+  w.calls.length = 0; w.reg('Cnew', 'Casehardn');
+  t('typo in owned group: no new row', w.rows.length === 5 && /ลงทะเบียนเป็นแบรนด์ Caseharden อยู่แล้ว/.test(w.calls.find(c => c.path === 'reply').body.messages[0].text));
+  t('typo: admin alert, no link', w.calls.some(c => c.path === 'push' && c.body.to === 'Cadmin') && !w.calls.some(c => /brand\.html/.test(JSON.stringify(c.body))));
+}
+// 4b) Active FALSE → ไม่ส่งลิงก์ ไม่สร้างใหม่
+{ const w2 = world(); w2.reg('Cold', 'Oldbrand');
+  t('inactive: no key, no link, no new row', w2.rows[3][6] === '' && w2.rows.length === 4 && !w2.calls.some(c => /brand\.html/.test(JSON.stringify(c.body))));
+  t('inactive: tells group + admin', /ปิดใช้งาน/.test(w2.calls.find(c => c.path === 'reply').body.messages[0].text) && w2.calls.some(c => c.path === 'push' && c.body.to === 'Cadmin'));
+}
+// 4c) กลุ่มของ Narris พิมพ์ชื่อแบรนด์อื่นที่ยังไม่มีกลุ่ม → ไม่ผูก
+{ const w = world(); w.reg('Cnarris', 'Lama.clubb');
+  t('owned group blocks other brand', w.rows[2][1] === '' && w.rows[2][6] === '' && w.registered.length === 0);
+}
+// 4d) กลุ่มแอดมิน + แบรนด์ที่ยังไม่มี → ไม่สร้าง
+{ const w = world(); w.reg('Cadmin', 'Ghost');
+  t('admin unknown: no row', w.rows.length === 4 && /ยังไม่มีแบรนด์ "Ghost"/.test(w.calls.find(c => c.path === 'reply').body.messages[0].text));
 }
 // 5) กลุ่มแอดมิน → ตอบลิงก์ให้ทีม ไม่ผูกกลุ่ม
 { const w = world(); w.reg('Cadmin', 'Lama.clubb');

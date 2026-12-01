@@ -636,7 +636,8 @@ function bstDetailsRow_(adm, brand, findName, newName, vals, onlyBlank) {
 /* ---------- พิมพ์ "#register ชื่อแบรนด์" ในกลุ่ม LINE → ลงทะเบียนกลุ่ม + ตอบลิงก์หน้าแบรนด์ (Palm 30 พ.ย.) ----------
  * doPost (brand notification.gs) เรียกแทน registerBrandGroup_ เดิม:
  *   if (typeof bstRegisterInGroup_ === 'function') bstRegisterInGroup_(event, brandName); else registerBrandGroup_(brandName, event.source.groupId);
- * - หาแบรนด์ใน Brand Master (ชื่อตรง ไม่สนตัวพิมพ์เล็ก/ใหญ่ · Active ไม่เป็น FALSE) · ไม่เจอ → ตอบในกลุ่ม + แจ้งกลุ่มแอดมิน
+ * - หาแบรนด์ใน Brand Master (ชื่อตรง ไม่สนตัวพิมพ์เล็ก/ใหญ่) · ไม่เจอ → สร้างแถวใหม่ให้เอง (Active TRUE) + แจ้งกลุ่มแอดมิน 🆕
+ * - กลุ่มนี้ผูกกับแบรนด์อื่นอยู่แล้ว → ไม่สร้าง ไม่ผูก · Active = FALSE → ไม่ส่งลิงก์ แจ้งแอดมิน
  * - แบรนด์ผูกกับกลุ่มอื่นอยู่แล้ว → ไม่ลงทะเบียน ไม่ส่งลิงก์ แจ้งกลุ่มแอดมินให้เช็ก
  * - ช่อง LINE Group ID ว่าง → ใส่กลุ่มนี้ให้ · ยังไม่มี Portal Key → สร้างให้
  * - พิมพ์ในกลุ่มแอดมิน → ตอบลิงก์ให้ทีมส่งต่อ ไม่ผูกกลุ่มแอดมินเป็นกลุ่มแบรนด์
@@ -654,12 +655,34 @@ function bstRegisterInGroup_(ev, brandName) {
   const cName = ix('Brand Name'), cGroup = ix('LINE Group ID'), cAct = ix('Active');
   let cKey = ix('Portal Key');
   const rows = sh && sh.getLastRow() > 1 && cName >= 0 ? sh.getRange(2, 1, sh.getLastRow() - 1, heads.length).getValues() : [];
-  const i = rows.findIndex(r => bstNorm_(r[cName]) === bstNorm_(name));
-  const r = i >= 0 ? rows[i] : null;
-  if (!r || (cAct >= 0 && !bstOn_(r[cAct], true))) {
-    say([{ type: 'text', text: 'ยังไม่พบแบรนด์ "' + name + '" ในระบบมีร่าค่ะ ทีมมีร่ากำลังเช็กให้ แล้วจะพิมพ์ลงทะเบียนอีกครั้งนะคะ' }]);
-    alertAdmin('⚠️ #register "' + name + '" ไม่พบใน Brand Master (หรือ Active = FALSE)\nเพิ่ม/แก้ชื่อในแท็บ Brand Master แล้วพิมพ์ #register ในกลุ่มแบรนด์อีกครั้ง\nGroup ID: ' + gid);
+  let i = rows.findIndex(r => bstNorm_(r[cName]) === bstNorm_(name));
+  let r = i >= 0 ? rows[i] : null;
+  // กลุ่มนี้ผูกกับแบรนด์อื่นอยู่แล้ว → ไม่สร้าง/ไม่ผูกซ้ำ (กันพิมพ์ชื่อผิดในกลุ่มเดิม)
+  const owner = cGroup >= 0 && !inAdmin ? rows.find(x => String(x[cGroup] || '').trim() === gid) : null;
+  if (owner && bstNorm_(owner[cName]) !== bstNorm_(name)) {
+    say([{ type: 'text', text: 'กลุ่มนี้ลงทะเบียนเป็นแบรนด์ ' + String(owner[cName]).trim() + ' อยู่แล้วค่ะ ถ้าพิมพ์ชื่อผิด พิมพ์ #register ' + String(owner[cName]).trim() + ' ได้เลยนะคะ' }]);
+    alertAdmin('⚠️ #register "' + name + '" ในกลุ่มของ ' + String(owner[cName]).trim() + ' · ระบบไม่ได้สร้าง/เปลี่ยนแบรนด์\nGroup ID: ' + gid);
     return true;
+  }
+  if (r && cAct >= 0 && !bstOn_(r[cAct], true)) {
+    say([{ type: 'text', text: 'แบรนด์ ' + String(r[cName]).trim() + ' ปิดใช้งานอยู่ในระบบมีร่าค่ะ ทีมมีร่ากำลังเช็กให้นะคะ' }]);
+    alertAdmin('⚠️ #register ' + String(r[cName]).trim() + ' แต่แบรนด์นี้ Active = FALSE ในแท็บ Brand Master · เปิดใช้ (TRUE) แล้วพิมพ์ #register อีกครั้ง\nGroup ID: ' + gid);
+    return true;
+  }
+  let created = false;
+  if (!r) {
+    if (inAdmin || !sh || cName < 0) {
+      say([{ type: 'text', text: 'ยังไม่มีแบรนด์ "' + name + '" ในระบบ · พิมพ์ #register ' + name + ' ในกลุ่ม LINE ของแบรนด์ ระบบจะสร้างให้เอง' }]);
+      return true;
+    }
+    // แบรนด์ใหม่ → สร้างแถวใน Brand Master ให้เลย (Palm 1 ธ.ค.)
+    const nr = new Array(heads.length).fill('');
+    nr[cName] = name;
+    if (cGroup >= 0) nr[cGroup] = gid;
+    if (cAct >= 0) nr[cAct] = 'TRUE';
+    if (cKey >= 0) nr[cKey] = (Utilities.getUuid() + Utilities.getUuid()).replace(/-/g, '').slice(0, 32);
+    sh.appendRow(nr);
+    rows.push(nr); i = rows.length - 1; r = nr; created = true;
   }
   const realName = String(r[cName]).trim(), row = i + 2;
   const current = cGroup >= 0 ? String(r[cGroup] || '').trim() : '';
@@ -678,7 +701,9 @@ function bstRegisterInGroup_(ev, brandName) {
   if (!key) { key = (Utilities.getUuid() + Utilities.getUuid()).replace(/-/g, '').slice(0, 32); sh.getRange(row, cKey + 1).setValue(key); }
   const url = typeof webBrandPortalUrl_ === 'function' ? webBrandPortalUrl_(key) : 'https://meraofficial.co/brand.html#k=' + key;
   say([bstPortalCard_(realName, url, inAdmin)]);
-  if (!inAdmin) alertAdmin('✅ ลงทะเบียนกลุ่ม LINE ของ ' + realName + ' แล้ว · ส่งลิงก์หน้าแบรนด์ในกลุ่มให้เรียบร้อย');
+  if (!inAdmin) alertAdmin(created
+    ? '🆕 แบรนด์ใหม่: ' + realName + '\nสร้างแถวในแท็บ Brand Master + ส่งลิงก์หน้าแบรนด์ในกลุ่มแล้ว\nถ้าชื่อสะกดผิด ลบแถวนี้ในชีต แล้วพิมพ์ #register ชื่อที่ถูกในกลุ่มแบรนด์อีกครั้ง'
+    : '✅ ลงทะเบียนกลุ่ม LINE ของ ' + realName + ' แล้ว · ส่งลิงก์หน้าแบรนด์ในกลุ่มให้เรียบร้อย');
   return true;
 }
 function bstPortalCard_(brand, url, forTeam) {
