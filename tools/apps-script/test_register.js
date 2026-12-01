@@ -36,7 +36,7 @@ const cardText = c => JSON.stringify(c.body.messages[0]);
 { const w = world(); w.reg('Cnarris', 'narris');
   const rep = w.calls.find(c => c.path === 'reply');
   t('own group reply card', rep && rep.body.replyToken === 'R1' && cardUrl(rep) === 'https://meraofficial.co/brand.html#k=narriskey0000000000000000000000a', w.calls);
-  t('card says registered', /ลงทะเบียนกลุ่ม Narris เรียบร้อย/.test(cardText(rep)));
+  t('card says registered', /Narris ลงทะเบียนสำเร็จ/.test(cardText(rep)) && /ดูออเดอร์/.test(cardText(rep)) && /สมัครแคมเปญ/.test(cardText(rep)) && /#FFFBED/.test(cardText(rep)) && !/นะคะ|#register Narris ใน/.test(cardText(rep)));
   t('legacy register called with sheet name', w.registered.length === 1 && w.registered[0][0] === 'Narris' && w.registered[0][1] === 'Cnarris');
   t('admin notified', w.calls.some(c => c.path === 'push' && c.body.to === 'Cadmin' && /Narris/.test(c.body.messages[0].text)));
   t('key unchanged', w.rows[1][6] === 'narriskey0000000000000000000000a');

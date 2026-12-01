@@ -682,18 +682,20 @@ function bstRegisterInGroup_(ev, brandName) {
   return true;
 }
 function bstPortalCard_(brand, url, forTeam) {
-  const red = '#841132', ink = '#5e2a37';
+  const red = '#841132', ink = '#5e2a37', cream = '#FFFBED';
   const t = (text, o) => Object.assign({ type: 'text', text: text, wrap: true }, o || {});
   return { type: 'flex', altText: forTeam ? 'ลิงก์หน้าแบรนด์ ' + brand : 'หน้าแบรนด์ Mera Seller · ' + brand,
-    contents: { type: 'bubble', size: 'kilo',
+    contents: { type: 'bubble', size: 'kilo', styles: { body: { backgroundColor: cream }, footer: { backgroundColor: cream } },
       body: { type: 'box', layout: 'vertical', spacing: 'sm', paddingAll: '16px', contents: forTeam ? [
         t('ลิงก์หน้าแบรนด์ ' + brand, { weight: 'bold', size: 'sm', color: red }),
         t('ส่งต่อให้เฉพาะแบรนด์ ' + brand + ' เท่านั้น · ลิงก์นี้เห็นออเดอร์และที่อยู่ลูกค้าของแบรนด์', { size: 'xs', color: ink }),
         t(url, { size: 'xxs', color: '#999999' }),
       ] : [
-        t('ลงทะเบียนกลุ่ม ' + brand + ' เรียบร้อยค่ะ', { weight: 'bold', size: 'sm', color: red }),
-        t('กดปุ่มด้านล่างเพื่อเปิดหน้าแบรนด์ Mera Seller ดูออเดอร์ จัดการสต็อก และสมัครแคมเปญได้ในหน้าเดียว', { size: 'xs', color: ink }),
-        t('ลิงก์นี้ใช้เฉพาะแบรนด์ ' + brand + ' กรุณาอย่าส่งต่อนะคะ · หาลิงก์ไม่เจอ พิมพ์ #register ' + brand + ' ในกลุ่มนี้อีกครั้งได้เลย', { size: 'xxs', color: '#999999' }),
+        t(brand + ' ลงทะเบียนสำเร็จ', { weight: 'bold', size: 'md', color: red }),
+        t('กดปุ่มด้านล่างเพื่อเปิดหน้าแบรนด์ Mera Seller', { size: 'sm', color: ink }),
+        { type: 'box', layout: 'vertical', spacing: 'xs', contents: ['ดูออเดอร์', 'จัดการสต็อก', 'สมัครแคมเปญ'].map(x => ({ type: 'box', layout: 'horizontal', spacing: 'sm', contents: [
+          t('•', { size: 'sm', color: red, flex: 0 }), t(x, { size: 'sm', color: ink }) ] })) },
+        t('ลิงก์นี้ใช้เฉพาะแบรนด์ ' + brand + ' กรุณาอย่าส่งต่อ', { size: 'xxs', color: '#767676', margin: 'md' }),
       ] },
       footer: { type: 'box', layout: 'vertical', paddingAll: '12px', contents: [
         { type: 'button', style: 'primary', height: 'sm', color: red, action: { type: 'uri', label: 'เปิดหน้าแบรนด์ Mera Seller', uri: url } },
