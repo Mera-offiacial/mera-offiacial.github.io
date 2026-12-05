@@ -25,7 +25,7 @@ const CAMP = {
     'Fixed Discount %', 'Fee First %', 'Fee First Count', 'Fee Rest %', 'Description', 'Note'],
   ENTRIES: 'Campaign Entries',
   ENTRY_HEADS: ['Entry ID', 'Campaign ID', 'Brand', 'Product', 'SKUs', 'Mera Price', 'Online Price', 'Mode', 'Campaign Price', 'Discount %',
-    'Submitted At', 'Updated At', 'Status', 'Admin Note', 'Decided At', 'Applied', 'Price Before', 'Result', 'Notified Status', 'Client Ref'],
+    'Submitted At', 'Updated At', 'Status', 'Admin Note', 'Decided At', 'Applied', 'Price Before', 'Result', 'Notified Status', 'Client Ref', 'Funded By'],
   STATUSES: ['Pending', 'Approved', 'Rejected', 'Withdrawn'],
   NOT_SOLD: ['Pending Slip', 'Slip Rejected', 'Cancelled', 'Error'],   // ออเดอร์เว็บที่ไม่นับเป็นยอดขาย
   SHOW_AFTER_END_DAYS: 30,
@@ -112,7 +112,7 @@ function campEntries_() {
     price: bstNum_(r[CE['Campaign Price']]), submittedAt: r[CE['Submitted At']] instanceof Date ? r[CE['Submitted At']].getTime() : 0,
     status: String(r[CE['Status']]).trim() || 'Pending', note: String(r[CE['Admin Note']] || '').trim(),
     applied: String(r[CE['Applied']] || '').trim(), before: bstNum_(r[CE['Price Before']]), notified: String(r[CE['Notified Status']] || '').trim(),
-    ref: String(r[CE['Client Ref']] || '') }));
+    ref: String(r[CE['Client Ref']] || ''), mera: /^mera/i.test(String(r[CE['Funded By']] || '').trim()) }));
 }
 function campSet_(sh, row, vals) { Object.keys(vals).forEach(h => sh.getRange(row, CE[h] + 1).setValue(vals[h])); }
 
@@ -182,7 +182,7 @@ function campOrderFee_(orderId, brand) {
   if (!id || !brand) return out;
   const all = campEntries_();
   campList_().filter(c => !/^draft$/i.test(c.status)).forEach(c => {
-    const mine = all.filter(e => e.camp === c.id && bstNorm_(e.brand) === bstNorm_(brand));
+    const mine = all.filter(e => e.camp === c.id && bstNorm_(e.brand) === bstNorm_(brand) && !e.mera);
     if (!mine.some(e => e.status === 'Approved' || e.applied)) return;
     const regAt = mine.reduce((m, e) => e.submittedAt && (!m || e.submittedAt < m) ? e.submittedAt : m, 0);
     const free = !!c.freeUntil && !!regAt && regAt <= c.freeUntil;
@@ -197,7 +197,7 @@ function campOrderFee_(orderId, brand) {
 function campView_(brand) {
   const now = campNow_(), list = campVisible_(now), all = campEntries_(), prods = campProducts_(brand);
   const campaigns = list.map(c => {
-    const mine = all.filter(e => e.camp === c.id && bstNorm_(e.brand) === bstNorm_(brand));
+    const mine = all.filter(e => e.camp === c.id && bstNorm_(e.brand) === bstNorm_(brand) && !e.mera);
     const regAt = mine.reduce((m, e) => e.submittedAt && (!m || e.submittedAt < m) ? e.submittedAt : m, 0);
     const free = !!c.freeUntil && (regAt ? regAt <= c.freeUntil : now <= c.freeUntil);
     const entries = {};
@@ -423,4 +423,18 @@ function campTestView() {
     const v = campView_(name);
     console.log(name + ': ' + v.campaigns.map(x => x.id + ' ' + x.phase + ' ส่งแล้ว ' + Object.keys(x.entries).length + ' · ขาย ' + x.sales.pcs + ' ชิ้น').join(' | ') + ' · สินค้า ' + v.products.length);
   });
+}
+
+
+/* ---------- มีร่าท้อปอัพส่วนลดเอง (Palm 5 ธ.ค. 2026) ----------
+ * แถว Campaign Entries ที่ช่อง Funded By = Mera: มีร่าเป็นคนจ่ายส่วนลด
+ * แบรนด์ได้เงินจากราคาก่อนลด (Price Before) · ไม่หักค่าบริการแคมเปญ · ไม่โชว์ในหน้าแคมเปญของแบรนด์
+ * Web_Payout.gs เรียกตอนสร้างแถว Brand Payouts: คืนราคาต่อชิ้นที่ใช้คิดเงินแบรนด์ */
+function campMeraUnit_(sku, unit) {
+  const u = Number(unit) || 0, s = String(sku || '').trim().toUpperCase();
+  if (!s) return u;
+  try {
+    const e = campEntries_().find(x => x.mera && x.skus.indexOf(s) >= 0 && (x.status === 'Approved' || x.applied) && x.before > u);
+    return e ? e.before : u;
+  } catch (err) { console.warn('campMeraUnit_', s, err); return u; }
 }
