@@ -231,5 +231,53 @@ const NK = 'narriskey0000000000000000000000a', KK = 'komekey00000000000000000000
 { const w = world(); w.sheets['Campaigns'].rows[1][2] = 'Draft';
   t('draft hidden', w.call({ action: 'brandCampaign', key: NK }).campaigns.length === 0);
 }
+// มีร่าท้อปอัพ (Funded By = Mera) + แบรนด์เข้าแคมเปญซ้อน
+{ const w = world({ now: BKK(2026, 12, 6, 10) });
+  const E = w.sheets['Campaign Entries'], H = E.rows[0];
+  t('funded by column', H.indexOf('Funded By') >= 0);
+  const mrow = (id, brand, product, skus, mp, online, cp) => { const r = new Array(H.length).fill(''); const put = (h, v) => { r[H.indexOf(h)] = v; };
+    put('Entry ID', id); put('Campaign ID', 'CP-001'); put('Brand', brand); put('Product', product); put('SKUs', skus); put('Mera Price', mp); put('Online Price', online);
+    put('Mode', 'Own'); put('Campaign Price', cp); put('Status', 'Approved'); put('Funded By', 'Mera'); E.rows.push(r); };
+  mrow('CE-0001', 'Narris', 'Hobo Bag', 'MRA078, MRA079', 890, 1690, 755);
+  mrow('CE-0002', 'Narris', 'Soft Boston', 'MRA123', 300, 990, 255);
+  w.ctx.campTick();
+  t('mera applied hobo', w.price('MRA078') === 755 && w.price('MRA079') === 755 && w.ent('CE-0001', 'Price Before') === 890);
+  t('mera applied boston', w.price('MRA123') === 255);
+  t('mera no brand push', w.pushes.length === 0, w.pushes);
+  const v = w.call({ action: 'brandCampaign', key: NK });
+  t('brand does not see mera rows', Object.keys(v.campaigns[0].entries).length === 0, v.campaigns[0].entries);
+  t('brand sees price before mera', v.products.find(p => p.name === 'Hobo Bag').price === 890, v.products);
+  const sv = w.call({ action: 'brandCampaignSave', key: NK, campaignId: 'CP-001', agree: true, items: [{ product: 'Hobo Bag', mode: 'own', price: 700 }] });
+  t('brand save ok', sv.ok, sv);
+  t('new id after mera rows', w.ent('CE-0003', 'Product') === 'Hobo Bag' && w.ent('CE-0003', 'Mera Price') === 890);
+  t('mera boston untouched', w.ent('CE-0002', 'Status') === 'Approved' && w.ent('CE-0002', 'Applied') === 'Applied' && w.price('MRA123') === 255);
+  t('mera hobo untouched by save', w.ent('CE-0001', 'Status') === 'Approved');
+  w.setStatus('CE-0003', 'Approved');
+  t('stacked price 595', w.price('MRA078') === 595 && w.price('MRA079') === 595, [w.price('MRA078'), w.ent('CE-0003', 'Result'), w.ent('CE-0001', 'Result')]);
+  t('brand before 890', w.ent('CE-0003', 'Price Before') === 890 && w.ent('CE-0003', 'Applied') === 'Applied');
+  t('mera before = brand price', w.ent('CE-0001', 'Price Before') === 700 && w.ent('CE-0001', 'Campaign Price') === 595 && w.ent('CE-0001', 'Applied') === 'Applied');
+  t('brand notified once', w.pushes.filter(x => x.to === 'Cnarris').length === 1);
+  w.ctx.campTick(); t('tick stable', w.price('MRA078') === 595 && w.ent('CE-0001', 'Price Before') === 700);
+  t('payout unit = brand price', w.ctx.campMeraUnit_('MRA078', 595) === 700 && w.ctx.campMeraUnit_('MRA123', 255) === 300);
+  w.order(['MO-1', new Date(BKK(2026, 12, 6, 11)), 'Confirmed', 'Paid', new Date(BKK(2026, 12, 6, 11)), '', '', '', JSON.stringify([{ sku: 'MRA078', qty: 1, unit: 595 }, { sku: 'MRA123', qty: 1, unit: 255 }])]);
+  const s2 = w.call({ action: 'brandCampaign', key: NK }).campaigns[0].sales;
+  t('brand sales on brand price, mera-only item not counted', s2.pcs === 1 && s2.gross === 700 && s2.fee === 35, s2);
+  t('order fee on brand price', w.ctx.campOrderFee_('MO-1', 'Narris').fee === 35);
+  w.setNow(BKK(2026, 12, 16, 0) + 60e3); w.ctx.campTick();
+  t('end: hobo back to 890', w.price('MRA078') === 890 && w.price('MRA079') === 890, [w.price('MRA078'), w.ent('CE-0003', 'Result'), w.ent('CE-0001', 'Result')]);
+  t('end: boston back to 300', w.price('MRA123') === 300);
+  t('end: all restored', ['CE-0001', 'CE-0002', 'CE-0003'].every(id => w.ent(id, 'Applied') === 'Restored'));
+}
+// แบรนด์ถอน/ไม่ผ่าน ระหว่างแคมเปญ → มีร่าลดต่อจากราคาเดิม
+{ const w = world({ now: BKK(2026, 12, 6, 10) });
+  const E = w.sheets['Campaign Entries'], H = E.rows[0];
+  const r = new Array(H.length).fill(''); [['Entry ID', 'CE-0001'], ['Campaign ID', 'CP-001'], ['Brand', 'Narris'], ['Product', 'Hobo Bag'], ['SKUs', 'MRA078, MRA079'], ['Mode', 'Own'], ['Campaign Price', 755], ['Status', 'Approved'], ['Funded By', 'Mera']].forEach(([h, v]) => { r[H.indexOf(h)] = v; }); E.rows.push(r);
+  w.ctx.campTick();
+  w.call({ action: 'brandCampaignSave', key: NK, campaignId: 'CP-001', agree: true, items: [{ product: 'Hobo Bag', mode: 'own', price: 700 }] });
+  w.setStatus('CE-0002', 'Approved');
+  t('stack 595', w.price('MRA078') === 595);
+  w.setStatus('CE-0002', 'Rejected', 'ราคาออนไลน์ไม่ตรง');
+  t('reject → mera on 890 again', w.price('MRA078') === 755 && w.ent('CE-0001', 'Price Before') === 890 && w.ent('CE-0001', 'Applied') === 'Applied', [w.price('MRA078'), w.ent('CE-0001', 'Result')]);
+}
 console.log('campaign tests: ' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);
