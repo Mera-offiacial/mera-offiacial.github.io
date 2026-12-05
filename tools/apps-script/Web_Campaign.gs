@@ -125,6 +125,9 @@ function campProducts_(brand) {
     by[k].left += Math.max(0, v.remain); by[k].skus.push(v.sku);
     if (!by[k].img && v.img.length) by[k].img = v.img[0];
   });
+  // มีร่าท้อปอัพอยู่ (Funded By = Mera) → ราคาบนมีร่าของแบรนด์ = ราคาก่อนมีร่าลด
+  const mb = {}; campEntries_().forEach(e => { if (e.mera && e.applied === 'Applied' && e.before > 0) e.skus.forEach(s => { mb[s] = e.before; }); });
+  order.forEach(k => { const s = by[k].skus.find(x => mb[x]); if (s) by[k].price = mb[s]; });
   return order.map(k => by[k]);
 }
 
@@ -150,7 +153,7 @@ function campSales_(c, brand, entries, free) {
       if (!Array.isArray(items)) items = [{ sku: r[cSku], qty: cQty >= 0 ? r[cQty] : 1, unit: cUnit >= 0 ? r[cUnit] : 0 }];
       items.forEach(it => {
         const s = String(it.sku || '').trim().toUpperCase(); if (!skus[s]) return;
-        const q = Math.max(0, Math.floor(bstNum_(it.qty) || 0)), unit = bstNum_(it.unit);
+        const q = Math.max(0, Math.floor(bstNum_(it.qty) || 0)), unit = campMeraUnit_(s, bstNum_(it.unit));
         for (let i = 0; i < q; i++) pieces.push({ at, sku: s, unit, order: String(r[0]) });
         if (q) ords[String(r[0])] = 1;
       });
@@ -233,7 +236,7 @@ function campSave_(b) {
     const doneKey = ref ? 'camp_' + bstNorm_(brand) + '_' + ref : '';
     if (doneKey && cache.get(doneKey)) return { duplicate: true };
     const prods = campProducts_(brand), byName = {}; prods.forEach(p => { byName[bstNorm_(p.name)] = p; });
-    const all = campEntries_(), mine = all.filter(e => e.camp === c.id && bstNorm_(e.brand) === bstNorm_(brand) && e.status !== 'Withdrawn');
+    const all = campEntries_(), mine = all.filter(e => e.camp === c.id && bstNorm_(e.brand) === bstNorm_(brand) && e.status !== 'Withdrawn' && !e.mera);
     const cur = {}; mine.forEach(e => { cur[bstNorm_(e.product)] = e; });
     const want = {}, problems = [];
     items.forEach(it => {
@@ -268,7 +271,7 @@ function campSave_(b) {
           'Result': '', 'Notified Status': '', 'Client Ref': ref });
         lines.push(label + ' · แก้ไข' + (o.status === 'Approved' ? ' (เดิมอนุมัติแล้ว ต้องตรวจใหม่)' : ''));
       } else {
-        const props = PropertiesService.getScriptProperties(), seq = Number(props.getProperty('camp_entry_seq') || 0) + 1;
+        const props = PropertiesService.getScriptProperties(), seq = Math.max(Number(props.getProperty('camp_entry_seq') || 0), campMaxSeq_()) + 1;
         props.setProperty('camp_entry_seq', String(seq));
         const row = new Array(CAMP.ENTRY_HEADS.length).fill('');
         const put = (h, v) => { row[CE[h]] = v; };
@@ -286,7 +289,8 @@ function campSave_(b) {
       campSet_(sh, o.row, { 'Status': 'Withdrawn', 'Updated At': new Date(now), 'Notified Status': 'Withdrawn' });
       lines.push('• ' + o.product + ' · ถอนออก');
     });
-    toRestore.forEach(o => campRestore_(sh, o));
+    toRestore.forEach(o => campRestoreBrand_(sh, o));
+    if (toRestore.length) campMeraPass_(sh);
     SpreadsheetApp.flush();
     let notified = false;
     if (lines.length) notified = bstNotifyText_(webProp_('ADMIN_GROUP_ID', ''),
@@ -348,10 +352,12 @@ function campTick() {
     const sh = campEntrySheet_();
     let n = 0;
     campEntries_().forEach(e => {
+      if (e.mera) return;   // แถวมีร่าท้อปอัพ: ทำใน campMeraPass_ หลังแถวแบรนด์
       const c = by[e.camp], live = c && campPhase_(c, now) === 'live';
-      if (live && e.status === 'Approved' && e.applied !== 'Applied') { if (campApply_(sh, e)) n++; }
-      else if (e.applied === 'Applied' && (!live || e.status !== 'Approved')) { if (campRestore_(sh, e)) n++; }
+      if (live && e.status === 'Approved' && e.applied !== 'Applied') { if (campApplyBrand_(sh, e)) n++; }
+      else if (e.applied === 'Applied' && (!live || e.status !== 'Approved')) { if (campRestoreBrand_(sh, e)) n++; }
     });
+    n += campMeraPass_(sh);
     if (n) { SpreadsheetApp.flush(); console.log('campTick: เปลี่ยนราคา ' + n + ' รายการ'); }
   });
 }
@@ -366,7 +372,7 @@ function campOnEdit_(e) {
 function campDecide_(row) {
   webWithLock_(() => {
     const e = campEntries_().filter(x => x.row === row)[0];
-    if (!e || (e.status !== 'Approved' && e.status !== 'Rejected') || e.notified === e.status) return;
+    if (!e || e.mera || (e.status !== 'Approved' && e.status !== 'Rejected') || e.notified === e.status) return;   // แถวมีร่าท้อปอัพ: ไม่แจ้งแบรนด์ (campTick ทำให้)
     const sh = campEntrySheet_(), c = campList_().filter(x => x.id === e.camp)[0], now = campNow_();
     const dmy = ms => { const x = new Date(ms + 7 * 3600e3); return x.getUTCDate() + ' ' + ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'][x.getUTCMonth()]; };
     let msg;
@@ -374,12 +380,13 @@ function campDecide_(row) {
       let when = c ? 'ราคาแคมเปญขึ้นเว็บ ' + dmy(c.start) + ' และกลับเป็นราคาเดิมหลัง ' + dmy(c.end) : '';
       if (c && campPhase_(c, now) === 'live' && e.applied !== 'Applied') {
         const fresh = campEntries_().filter(x => x.row === row)[0];
-        when = campApply_(sh, fresh) ? 'ราคาแคมเปญขึ้นเว็บภายใน 10 นาที' : 'ทีม Mera กำลังเช็กราคา จะแจ้งอีกครั้งค่ะ';
+        const ok = campApplyBrand_(sh, fresh); campMeraPass_(sh);
+        when = ok ? 'ราคาแคมเปญขึ้นเว็บภายใน 10 นาที' : 'ทีม Mera กำลังเช็กราคา จะแจ้งอีกครั้งค่ะ';
       }
       msg = '✅ มีร่าอนุมัติสินค้าเข้าแคมเปญแล้ว\n' + (c ? c.name + '\n' : '') + '\n• ' + e.product + ' ราคาแคมเปญ ' + e.price + ' บาท' +
         (e.note ? '\n\nจากทีม Mera: ' + e.note : '') + (when ? '\n\n' + when : '');
     } else {
-      if (e.applied === 'Applied') campRestore_(sh, e);
+      if (e.applied === 'Applied') { campRestoreBrand_(sh, e); campMeraPass_(sh); }
       msg = '❌ สินค้ายังไม่ผ่านเข้าแคมเปญ\n' + (c ? c.name + '\n' : '') + '\n• ' + e.product + ' ราคาที่ส่ง ' + e.price + ' บาท\nเหตุผล: ' + (e.note || '-') +
         '\n\nแก้ราคาแล้วส่งใหม่ได้ในหน้า Mera Seller › แคมเปญ ค่ะ';
     }
@@ -437,4 +444,42 @@ function campMeraUnit_(sku, unit) {
     const e = campEntries_().find(x => x.mera && x.skus.indexOf(s) >= 0 && (x.status === 'Approved' || x.applied) && x.before > u);
     return e ? e.before : u;
   } catch (err) { console.warn('campMeraUnit_', s, err); return u; }
+}
+
+/* ---------- มีร่าท้อปอัพซ้อนบนราคาแคมเปญของแบรนด์ (Palm 5 ธ.ค. 2026) ----------
+ * แบรนด์เข้าแคมเปญเองในรุ่นที่มีร่าลดให้อยู่: ราคาขาย = ราคาที่แบรนด์ตั้ง − Fixed Discount % (มีร่าจ่ายส่วนนี้)
+ * ลำดับ: คืนราคาแถวมีร่า → ขึ้น/คืนราคาแถวแบรนด์ → แถวมีร่าขึ้นราคาใหม่จากราคาตอนนั้น (Price Before ของแถวมีร่า = ราคาที่แบรนด์ได้)
+ * ราคามีร่า = ปัดลงให้ลงท้าย 0/5 */
+function campMaxSeq_() {
+  let m = 0; campEntries_().forEach(e => { const x = /^CE-(\d+)$/i.exec(e.id); if (x) m = Math.max(m, Number(x[1])); }); return m;
+}
+function campMeraOver_(e) {
+  return campEntries_().filter(x => x.mera && x.applied === 'Applied' && x.row !== e.row && x.skus.some(s => e.skus.indexOf(s) >= 0));
+}
+function campApplyBrand_(sh, e) {
+  campMeraOver_(e).forEach(m => campRestore_(sh, m));
+  const fresh = campEntries_().filter(x => x.row === e.row)[0] || e;
+  return campApply_(sh, fresh);
+}
+function campRestoreBrand_(sh, e) {
+  campMeraOver_(e).forEach(m => campRestore_(sh, m));
+  const fresh = campEntries_().filter(x => x.row === e.row)[0] || e;
+  return campRestore_(sh, fresh);
+}
+function campMeraPass_(sh) {
+  const now = campNow_(), by = {}; campList_().forEach(c => { by[c.id] = c; });
+  let n = 0;
+  campEntries_().forEach(e => {
+    if (!e.mera) return;
+    const c = by[e.camp], live = c && campPhase_(c, now) === 'live';
+    if (live && e.status === 'Approved' && e.applied !== 'Applied') {
+      const pct = (c.fixedPct > 0 ? c.fixedPct : 15) / 100, rows = campDbRows_(e.skus).rows;
+      if (!rows.length) { campSet_(sh, e.row, { 'Result': 'ผิดพลาด: ไม่พบ SKU ใน Product Database' }); return; }
+      const base = rows[0].price, price = Math.floor(base * (1 - pct) / 5) * 5;
+      if (!(price > 0 && price < base)) return;
+      campSet_(sh, e.row, { 'Mera Price': base, 'Campaign Price': price, 'Discount %': Math.round((1 - price / base) * 10000) / 10000 });
+      if (campApply_(sh, Object.assign({}, e, { price }))) n++;
+    } else if (e.applied === 'Applied' && (!live || e.status !== 'Approved')) { if (campRestore_(sh, e)) n++; }
+  });
+  return n;
 }
