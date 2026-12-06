@@ -1,3 +1,9 @@
+# ทดลองเว็บเร็วขึ้น: รูป WebP ที่ /staging/ (7 ธ.ค. 2026)
+- GitHub Actions (ขั้น Mirror Google Drive images) แปลงรูปจาก Drive เป็น WebP เพิ่ม: `gimg/w/<id>-s.webp` กว้าง 720 คุณภาพ 85 (การ์ดสินค้า) · `-l.webp` กว้าง 1080 คุณภาพ 80 (หน้าสินค้า) · รายการใน `data/gimgw.json` · รูปเดิมใน `gimg/` ยังอยู่ครบ
+- `assets/app.873faf51.js` = app.90ed5339.js + ใช้รูป WebP เมื่อมี (ขอ ≤600px → -s, ใหญ่กว่า → -l) · ไม่มี WebP → ใช้รูปเดิม และขอ ≤500px ได้รูปเล็ก (-s) แทนรูป 1200px
+- ตอนนี้ใช้เฉพาะ `/staging/` · หน้าเว็บจริง (`index.html`) ยังใช้ app.90ed5339.js · ผ่านแล้วค่อยเปลี่ยน index.html เป็น app.873faf51.js
+- ทดสอบ (มือถือจำลอง 4G): หน้าแรกเลื่อนจนสุด รูป 2.48 MB → 0.82 MB · การ์ดสินค้าขึ้น 3.3 วิ → 1.7 วิ
+
 # หน้าแบรนด์: แคมเปญ "ช้อปได้ไม่ต้องรองาน Sale" + ยอดขายแคมเปญ (27 พ.ย. 2026)
 - Apps Script ไฟล์ใหม่ `tools/apps-script/Web_Campaign.gs` (วางในโปรเจกต์ "Inventory + GB") + `Web_BrandStock.gs` ตัวใหม่ (ส่ง action แคมเปญต่อให้ · ไม่ต้องแก้ webRoute_ เพิ่ม)
 - ติดตั้ง: วาง 2 ไฟล์ → Run `campSetup` 1 ครั้ง (สร้างแท็บ `Campaigns` พร้อมแถว CP-001 + แท็บ `Campaign Entries` + ตัวตั้งเวลา `campTick` ทุกชั่วโมง) → Deploy New version

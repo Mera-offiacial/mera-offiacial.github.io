@@ -92,13 +92,16 @@ jobs:
           json.dump({'products': prev}, open('_site/data/new.json', 'w'), ensure_ascii=False)
           print('new products/colours today:', added)
           PY
+      - name: Install Pillow (WebP)
+        if: steps.data.outputs.changed == 'true'
+        run: python3 -c 'import PIL' 2>/dev/null || python3 -m pip install --quiet --user --break-system-packages pillow || python3 -m pip install --quiet --user pillow
       - name: Mirror Google Drive images onto the site
         if: steps.data.outputs.changed == 'true'
         run: |
           # ก๊อปรูปจาก Google Drive (lh3) มาไว้ที่ gimg/ ของเว็บเรา · หน้าเว็บโหลดจากเว็บเราแทน Drive
           # (บางเครื่อง เช่น เบราว์เซอร์ในแอป IG โหลดรูปจาก Drive ไม่ขึ้น) · รูปไหนก๊อปไม่ได้ หน้าเว็บใช้ลิงก์ Drive เหมือนเดิม
           python3 - <<'PY'
-          import json, os, re, urllib.request
+          import io, json, os, re, urllib.request
           from concurrent.futures import ThreadPoolExecutor
           txt = ''
           for f in ('_site/data/catalog.json', '_site/data/content.json'):
@@ -112,18 +115,37 @@ jobs:
                   ct = (r.headers.get('Content-Type') or '').split(';')[0].strip()
                   if r.status != 200 or ct not in EXT: raise ValueError(ct)
                   return EXT[ct], r.read()
+          # รูปย่อ WebP สำหรับหน้าเว็บ: -s กว้าง 720 คุณภาพ 85 (การ์ดสินค้า) · -l กว้าง 1080 คุณภาพ 80 (หน้าสินค้า) → gimg/w/ + data/gimgw.json
+          os.makedirs('_site/gimg/w', exist_ok=True)
+          try:
+              from PIL import Image, ImageOps
+          except Exception as e:
+              Image = None; print('::warning::ไม่มี Pillow ข้าม WebP', e)
+          def webp(id_, data):
+              if Image is None: return False
+              try:
+                  im = ImageOps.exif_transpose(Image.open(io.BytesIO(data)))
+                  alpha = im.mode in ('RGBA', 'LA') or (im.mode == 'P' and 'transparency' in im.info)
+                  im = im.convert('RGBA' if alpha else 'RGB')
+                  for tag, w, q in (('s', 720, 85), ('l', 1080, 80)):
+                      r = im if im.width <= w else im.resize((w, round(im.height * w / im.width)), Image.LANCZOS)
+                      r.save('_site/gimg/w/%s-%s.webp' % (id_, tag), 'WEBP', quality=q, method=6)
+                  return True
+              except Exception as e:
+                  print('webp skip', id_, e); return False
           def one(id_):
               try:
                   ext, s = get(id_, 400); _, l = get(id_, 1200)
                   open('_site/gimg/%s-s.%s' % (id_, ext), 'wb').write(s)
                   open('_site/gimg/%s-l.%s' % (id_, ext), 'wb').write(l)
-                  return id_, ext
+                  return id_, ext, webp(id_, l)
               except Exception as e:
-                  print('skip', id_, e); return id_, None
+                  print('skip', id_, e); return id_, None, False
           with ThreadPoolExecutor(6) as ex: res = list(ex.map(one, ids))
-          ok = {i: e for i, e in res if e}
+          ok = {i: e for i, e, _ in res if e}
           json.dump({'ids': ok}, open('_site/data/gimg.json', 'w'))
-          print('mirrored %d / %d images' % (len(ok), len(ids)))
+          json.dump({'ids': {i: 1 for i, e, w in res if e and w}}, open('_site/data/gimgw.json', 'w'))
+          print('mirrored %d / %d images · webp %d' % (len(ok), len(ids), sum(1 for r in res if r[2])))
           PY
       - uses: actions/upload-pages-artifact@v5
         if: steps.data.outputs.changed == 'true'
