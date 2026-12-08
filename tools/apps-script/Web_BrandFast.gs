@@ -8,9 +8,10 @@
  *   1) เก็บคำตอบ brandOrders / brandProducts / brandCampaign ของแต่ละแบรนด์ไว้ใน CacheService
  *      → แบรนด์เปิดหน้า = ส่งคำตอบที่เตรียมไว้ทันที (เหลือแค่เวลาเปิด Apps Script ~2 วิ)
  *   2) งานเบื้องหลังทุก 10 นาที (bfTick): ถ้ามีอะไรเปลี่ยน → คำนวณยอดโอน 1 ครั้ง แล้วเตรียมคำตอบใหม่ของทุกแบรนด์
- *      ที่เปิดหน้าแบรนด์ภายใน 14 วัน · ไม่มีอะไรเปลี่ยนเลย = ทำใหม่ทุก 60 นาที
+ *      ที่เปิดหน้าแบรนด์ภายใน 14 วัน · ไม่มีอะไรเปลี่ยนเลย = ทำใหม่ทุก 15 นาที (แคมเปญชั่วโมงละครั้ง)
  *   3) ข้อมูลเก่าใช้ไม่ได้ทันทีเมื่อ: ทีมแก้ชีต (onEdit) · ลูกค้าสั่งซื้อ / ยืนยันรับของ ฯลฯ ผ่านเว็บ · แบรนด์กรอกเลขพัสดุ / แก้สต็อก / ส่งแคมเปญ
- *      (เปลี่ยนจาก LINE webhook / trigger อื่น ที่ไม่ผ่านเว็บ → อัปเดตภายใน 60 นาที)
+ *      (เปลี่ยนจาก LINE webhook / trigger อื่น ที่ไม่ผ่านเว็บ → อัปเดตภายใน 15 นาที · หรือทันทีเมื่อแบรนด์กดโหลดใหม่ /
+ *       เปิดจากปุ่มในการ์ด LINE เพราะหน้าเว็บส่ง fresh: 1 มา)
  *   ไม่ได้แก้ไฟล์เดิม · ปิดได้ทันทีด้วย Script Property BF_OFF = 1 หรือลบบรรทัดใน webRoute_
  *
  * ติดตั้ง:
@@ -30,7 +31,8 @@ var BF = {
   BRAND_WRITE: { brandShip: 1, brandStock: 1, brandEdit: 1, brandCampaignSave: 1 },   // ล้างเฉพาะแบรนด์นั้น (+ทั้งหมดสำหรับ brandShip)
   TTL: 21600,                      // CacheService สูงสุด 6 ชม.
   MAX_BYTES: 95000,                // CacheService รับได้ ~100KB ต่อค่า
-  FORCE_MS: 60 * 60 * 1000,        // ไม่มีอะไรเปลี่ยน → เตรียมใหม่ทุก 60 นาที
+  FORCE_MS: 15 * 60 * 1000,        // ไม่มีสัญญาณเปลี่ยน (เช่น ออเดอร์ Group Buy จาก LINE) → เตรียมใหม่ทุก 15 นาที
+  CAMP_MS: 60 * 60 * 1000,         // แคมเปญเปลี่ยนไม่บ่อย → ชั่วโมงละครั้ง
   SEEN_DAYS: 14,                   // เตรียมเฉพาะแบรนด์ที่เปิดหน้าแบรนด์ภายในกี่วัน
   SYNC_FRESH_MS: 15 * 60 * 1000    // คำนวณยอดโอนล่าสุดไม่เกิน 15 นาที → คำขอสด (cache ไม่มี) ไม่ต้องคำนวณซ้ำ
 };
@@ -56,7 +58,7 @@ function bfRead_(b) {
   var key = String(b.key || '').trim();
   if (key.length < 16) return null;                       // ให้ระบบเดิมตอบ error ตามเดิม
   var c = CacheService.getScriptCache(), ck = bfCk_(b.action, key), ver = bfVer_(key);
-  var hit = c.get(ck);
+  var hit = b.fresh ? null : c.get(ck);   // fresh = แบรนด์กดโหลดใหม่ / เปิดจากลิงก์ในการ์ด LINE → ดึงสดเสมอ
   if (hit) {
     var i = hit.indexOf('|');
     if (i > 0 && hit.slice(0, i) === ver) { bfSeen_(key); try { return JSON.parse(hit.slice(i + 1)); } catch (e) {} }
@@ -145,7 +147,7 @@ function bfWarm_(all) {
   var seen = {}; try { seen = JSON.parse(p.getProperty('bf_seen') || '{}'); } catch (e) {}
   var since = Date.now() - BF.SEEN_DAYS * 864e5;
   // แคมเปญเปลี่ยนไม่บ่อย → เตรียมใหม่ทุก 60 นาที (ประหยัดโควตา) · ออเดอร์ / สินค้า เตรียมทุกครั้งที่มีอะไรเปลี่ยน
-  var campDue = all || Date.now() - Number(p.getProperty('bf_camp_at') || 0) > BF.FORCE_MS;
+  var campDue = all || Date.now() - Number(p.getProperty('bf_camp_at') || 0) > BF.CAMP_MS;
   var actions = Object.keys(BF.READ).filter(function (a) { return a !== 'brandCampaign' || campDue; });
   if (campDue) p.setProperty('bf_camp_at', String(Date.now()));
   webBrandList_().filter(function (x) { return x.active && x.key && x.key.length >= 16; }).forEach(function (x) {
