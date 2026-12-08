@@ -22,6 +22,8 @@
  * เพิ่ม 9 ธ.ค. 2026 (แจ้งเตือน + ทราฟฟิกรายสินค้า/แบรนด์) · วางทับไฟล์เดิมทั้งไฟล์ แล้ว Run dashSetup อีกครั้ง
  *   adminDash ตอบเพิ่ม 2 ส่วน (ใช้ช่วงวันที่เดียวกัน):
  *     products  คนดูสินค้า/แบรนด์ = Traffic เหตุการณ์ view (Product / Deal + Brand) · ขายได้ = Web Orders (Items JSON → SKU → Product Database)
+ *     waitlist  ลูกค้าใน Waiting list = KPI Tracker › Members (คำตอบหลังแอด OA) · ไม่ส่งเบอร์โทร/ที่อยู่ออกไป
+ *               หมวด/งบที่ลูกค้าอยากได้ เทียบกับสินค้า Active ใน Product Database (Product Category, Sale Price)
  *     alerts    รออนุมัติ = Product Edits (Status ว่าง/Pending) · สต็อก = Stock Log ในช่วงที่เลือก (ใช้ของใน Web_BrandStock.gs)
  *   LINE (อ่านอย่างเดียว ไม่แก้ชีต · ปิดได้ใน Web Settings ใส่ FALSE):
  *     dashMorning      ทุกวัน 9 โมง: ดึงสถิติ OA (เดิม) + สรุปเมื่อวานเข้ากลุ่มแอดมิน          ← Web Settings "Dash Daily LINE"
@@ -101,6 +103,7 @@ function dashGet_(from, to, fresh) {
     campaigns: tr.campStart,
     products: dashProducts_(tr, ord, cat, from, to, prevFrom >= DASH.MIN_DATE ? [prevFrom, prevTo] : null),
     alerts: dashAlerts_(from, to),
+    waitlist: dashWaitlist_(kpi, cat, from, to, prevFrom >= DASH.MIN_DATE ? [prevFrom, prevTo] : null),
     updatedAt: new Date().getTime(),
   };
   try { cache.put(key, JSON.stringify(out), DASH.CACHE_SEC); } catch (e) {}
@@ -221,11 +224,11 @@ function dashOrders_(lo, hi, cat) {
 
 /** Product Database: SKU → แบรนด์/ชื่อ/สี/ราคา · ชื่อสินค้าที่ขึ้นเว็บอยู่ (Product Status = Active) ต่อแบรนด์ */
 function dashCatalog_() {
-  var out = { bySku: {}, live: {}, names: {} };
+  var out = { bySku: {}, live: {}, names: {}, liveInfo: {} };
   var sh = webSS_().getSheetByName('Product Database'); if (!sh) return out;
   var v = dashRows_(sh, 1); if (!v) return out;
   var h = v.head, I = { sku: h.indexOf('SKU'), b: h.indexOf('Brand'), n: h.indexOf('Product Name'), c: h.indexOf('Color'),
-    p: h.indexOf('Sale Price'), st: h.indexOf('Product Status') };
+    p: h.indexOf('Sale Price'), st: h.indexOf('Product Status'), cat: h.indexOf('Product Category') };
   if (I.sku < 0 || I.b < 0 || I.n < 0) return out;
   v.rows.forEach(function (r) {
     var sku = String(r[I.sku] || '').trim().toUpperCase(); if (!/^MRA\d+$/.test(sku)) return;
@@ -234,7 +237,10 @@ function dashCatalog_() {
     out.bySku[sku] = { brand: brand, name: name, color: I.c >= 0 ? String(r[I.c] || '').trim() : '', price: I.p >= 0 ? dashNum_(r[I.p]) : 0 };
     var k = dashKey_(brand, name);
     out.names[k] = { brand: brand, name: name };
-    if (/^active$/i.test(st)) { var lb = out.live[dashNorm_(brand)] || (out.live[dashNorm_(brand)] = {}); lb[dashNorm_(name)] = 1; }
+    if (/^active$/i.test(st)) {
+      var lb = out.live[dashNorm_(brand)] || (out.live[dashNorm_(brand)] = {}); lb[dashNorm_(name)] = 1;
+      if (!out.liveInfo[k]) out.liveInfo[k] = { cat: I.cat >= 0 ? String(r[I.cat] || '').trim() : '', price: I.p >= 0 ? dashNum_(r[I.p]) : 0 };
+    }
   });
   return out;
 }
@@ -301,6 +307,92 @@ function dashProducts_(tr, ord, cat, a, b, prev) {
     items: items.slice(0, DASH.MAX_PRODUCTS), more: Math.max(0, items.length - DASH.MAX_PRODUCTS), brands: brands,
   };
 }
+/* ============================== ลูกค้าใน Waiting list ============================== */
+var DASH_BUDGETS = ['ต่ำกว่า 300', '300–500', '501–700', '700 ขึ้นไป'];
+/** คำตอบงบ (<300, 300-500, 501-700, 700+ …) หรือราคา (ตัวเลข) → ช่วงงบ · อ่านไม่ได้ = '' */
+function dashBudget_(v) {
+  if (typeof v === 'number') return v <= 0 ? '' : v < 300 ? DASH_BUDGETS[0] : v <= 500 ? DASH_BUDGETS[1] : v <= 700 ? DASH_BUDGETS[2] : DASH_BUDGETS[3];
+  var s = String(v || '').replace(/,/g, '').trim(); if (!s) return '';
+  var n = (s.match(/\d+/g) || []).map(Number);
+  if (!n.length) return '';
+  if (/^[<≤]|ต่ำกว่า|น้อยกว่า/.test(s)) return n[0] <= 300 ? DASH_BUDGETS[0] : dashBudget_(n[0] - 1);
+  if (/\+|^[>≥]|ขึ้นไป|มากกว่า/.test(s)) return n[0] >= 700 ? DASH_BUDGETS[3] : dashBudget_(n[0] + 1);
+  return dashBudget_(n.length > 1 ? n[1] : n[0]);
+}
+/** Members (KPI Tracker): ภาพรวมคนที่แอด OA / ตอบ waiting list · scope ทั้งหมด และเฉพาะคนที่แอดในช่วง a..b */
+function dashWaitlist_(ss, cat, a, b, prev) {
+  var out = { ready: false };
+  try {
+    var sh = ss.getSheetByName('Members'); if (!sh) return out;
+    var v = dashRows_(sh, DASH.HEADER_ROW); if (!v) return out;
+    var h = v.head, ix = function (n) { return h.indexOf(n); };
+    var I = { id: ix('Customer ID'), name: ix('LINE Display Name'), nick: ix('Nickname'), src: ix('Source'), ref: ix('Referred By'), cat: ix('Category'),
+      bud: ix('Budget (฿)'), size: ix('Size'), consent: ix('Consent'), st: ix('Profile Status'), at: ix('Signup At'), age: ix('Age'), occ: ix('Occupation'),
+      area: ix('Living Area'), fb: ix('Monthly Fashion Budget'), orders: ix('Orders Count'), paid: ix('Paid Orders') };
+    if (I.id < 0 || I.st < 0) return out;
+    var g = function (r, k) { return I[k] >= 0 ? String(r[I[k]] == null ? '' : r[I[k]]).trim() : ''; };
+    var people = [];
+    v.rows.forEach(function (r) {
+      var id = g(r, 'id'); if (!id || /^test/i.test(id)) return;
+      var raw = I.at >= 0 ? r[I.at] : '', tm = String(raw instanceof Date ? Utilities.formatDate(raw, DASH.TZ, 'HH:mm') : raw).match(/(\d{1,2}):(\d{2})/);
+      people.push({ id: id, name: g(r, 'nick') || g(r, 'name') || id, d: dashDay_(raw), time: tm ? ('0' + tm[1]).slice(-2) + ':' + tm[2] : '',
+        done: /^complete/i.test(g(r, 'st')), cats: g(r, 'cat'), budget: g(r, 'bud'), size: g(r, 'size'),
+        src: g(r, 'src') || (g(r, 'ref') ? 'เพื่อนชวน' : ''), consent: /^(yes|true|ยินยอม)/i.test(g(r, 'consent')),
+        age: g(r, 'age'), occ: g(r, 'occ'), area: g(r, 'area'), fb: g(r, 'fb'),
+        orders: Math.max(dashNum_(g(r, 'orders')), dashNum_(g(r, 'paid'))) });
+    });
+    // สินค้าบนเว็บต่อหมวด / ช่วงราคา
+    var liveCat = {}, livePrice = {}, liveN = 0;
+    Object.keys(cat.liveInfo || {}).forEach(function (k) {
+      var x = cat.liveInfo[k]; liveN++;
+      if (x.cat) liveCat[x.cat] = (liveCat[x.cat] || 0) + 1;
+      var pb = dashBudget_(x.price); if (pb) livePrice[pb] = (livePrice[pb] || 0) + 1;
+    });
+    var catNames = {};
+    people.forEach(function (p) { p.cats.split(/\s*[,،、\/]\s*/).forEach(function (c) { if (c && c !== 'ทุกหมวด') catNames[c] = 1; }); });
+    Object.keys(liveCat).forEach(function (c) { catNames[c] = 1; });
+    function summary(list) {
+      var done = list.filter(function (p) { return p.done; });
+      var count = function (f, order) {
+        var m = {};
+        done.forEach(function (p) { var k = f(p); if (k) m[k] = (m[k] || 0) + 1; });
+        var keys = order ? order.filter(function (k) { return m[k]; }).concat(Object.keys(m).filter(function (k) { return order.indexOf(k) < 0; })) : Object.keys(m).sort(function (x, y) { return m[y] - m[x]; });
+        return keys.map(function (k) { return { label: k, n: m[k] }; });
+      };
+      var cats = Object.keys(catNames).map(function (c) {
+        var n = done.filter(function (p) { var l = p.cats.split(/\s*[,،、\/]\s*/); return l.indexOf(c) >= 0 || l.indexOf('ทุกหมวด') >= 0; }).length;
+        return { name: c, people: n, live: liveCat[c] || 0 };
+      }).filter(function (c) { return c.people || c.live; }).sort(function (x, y) { return y.people - x.people || y.live - x.live; });
+      var bud = DASH_BUDGETS.map(function (k) {
+        return { label: k, people: done.filter(function (p) { return dashBudget_(p.budget) === k; }).length, web: livePrice[k] || 0 };
+      });
+      return {
+        added: list.length, done: done.length, partial: list.length - done.length,
+        bought: list.filter(function (p) { return p.orders > 0; }).length,
+        boughtDone: done.filter(function (p) { return p.orders > 0; }).length,
+        consent: done.filter(function (p) { return p.consent; }).length,
+        allCats: done.filter(function (p) { return /ทุกหมวด/.test(p.cats); }).length,
+        cats: cats, budget: bud,
+        dists: [
+          { title: 'ไซซ์', rows: count(function (p) { return p.size; }, ['XS', 'S', 'M', 'L', 'XL', '2XL+', '-']) },
+          { title: 'อายุ', rows: count(function (p) { return p.age; }, ['ต่ำกว่า 18', '18–23', '24–29', '30–39', '40+']) },
+          { title: 'อาชีพ', rows: count(function (p) { return p.occ; }) },
+          { title: 'งบแฟชั่นต่อเดือน', rows: count(function (p) { return p.fb; }) },
+          { title: 'อยู่ที่ไหน', rows: count(function (p) { return p.area; }) },
+          { title: 'มาจากช่องทาง', rows: count(function (p) { return p.src || 'ไม่ระบุ'; }) },
+        ],
+      };
+    }
+    var inRange = people.filter(function (p) { return p.d && p.d >= a && p.d <= b; });
+    var latest = people.slice().sort(function (x, y) { return (y.d + y.time) < (x.d + x.time) ? -1 : (y.d + y.time) > (x.d + x.time) ? 1 : 0; }).slice(0, 60)
+      .map(function (p) { return { id: p.id, name: p.name, d: p.d, time: p.time, done: p.done, cats: p.cats, budget: p.budget, size: p.size, src: p.src, orders: p.orders }; });
+    out = { ready: true, all: summary(people), range: summary(inRange), latest: latest, liveProducts: liveN,
+      prevAdded: prev ? people.filter(function (p) { return p.d && p.d >= prev[0] && p.d <= prev[1]; }).length : null,
+      sheetUrl: ss.getUrl ? ss.getUrl() + '#gid=' + sh.getSheetId() : '' };
+  } catch (e) { console.warn('dashWaitlist_ ' + e); out = { ready: false, error: String(e.message || e) }; }
+  return out;
+}
+
 /* ============================== แจ้งเตือนจากแบรนด์ ============================== */
 /** รออนุมัติ (Product Edits) + สต็อกที่แบรนด์แก้ในช่วง a..b (Stock Log) */
 function dashAlerts_(a, b) {

@@ -38,11 +38,11 @@ const traffic = [
 // Activity_Log (ว่าง)
 const AH = ['Activity ID','Timestamp','Campaign ID','Customer ID','Customer Name','Channel','Event Type','Stage','Result','Drop Reason','Owner','Notes','Match Group','Message Type'];
 // Product Database
-const PH = ['SKU','Brand','Product Name','Size','Color','Stock','Original Price','Sale Price','Product Status'];
+const PH = ['SKU','Brand','Product Name','Size','Color','Stock','Original Price','Sale Price','Product Status','Product Category'];
 const prods = [
-  ['MRA101','Narris','Mini Tote','-','ครีม',6,1290,590,'Active'], ['MRA102','Narris','Mini Tote','-','ดำ',4,1290,590,'Active'],
-  ['MRA103','Narris','Soft boston','-','Yellow',0,990,450,'Active'], ['MRA201','Lama.clubb','Linen Shirt','M','ขาว',5,890,390,'Active'],
-  ['MRA202','Lama.clubb','Old Thing','M','ขาว',5,890,390,'Inactive'], ['MRA001','Narris','Mini Tote','-','ครีม',1,0,0,''],
+  ['MRA101','Narris','Mini Tote','-','ครีม',6,1290,590,'Active','กระเป๋า'], ['MRA102','Narris','Mini Tote','-','ดำ',4,1290,590,'Active','กระเป๋า'],
+  ['MRA103','Narris','Soft boston','-','Yellow',0,990,450,'Active','กระเป๋า'], ['MRA201','Lama.clubb','Linen Shirt','M','ขาว',5,890,290,'Active','เสื้อ'],
+  ['MRA202','Lama.clubb','Old Thing','M','ขาว',5,890,390,'Inactive','เสื้อ'], ['MRA001','Narris','Mini Tote','-','ครีม',1,0,0,'','กระเป๋า'],
 ];
 // Web Orders
 const WH = ['Order ID','Created At','Status','Total','Items JSON','SKU','Qty','Unit Price'];
@@ -70,11 +70,21 @@ const BH = ['Brand Name','LINE Group ID','Active','Portal Key'];
 const brands = [['Narris','Cnarris',true,'k'.repeat(32)], ['Lama.clubb','Clama',true,''], ['Kome.offi','',true,'']];
 const SH = [['Key','Value']];
 
-const kpi = { Traffic: sheet('Traffic', 4, TH, traffic), Activity_Log: sheet('Activity_Log', 4, AH, []) };
+const MH = ['Customer ID','LINE User ID','LINE Display Name','Nickname','Source','Referred By','Category','Budget (฿)','Size','Consent','Profile Status','Signup At','Phone','Address','Credit Balance (฿)','Satisfaction','Max Wait Days','Joins','Deposits Paid','Paid Orders','Cancels','Last Active','Notes','Age','Gender','Province','Occupation','Monthly Income','Living Area','Monthly Fashion Budget','Notify','Picture','Profile Version','Language','Last Seen','OA Friend','Privacy Consent At','Marketing Consent At','Policy Version','Member Status','Profile Completed At','Orders Count'];
+const mrow = (id, name, cat, bud, size, consent, st, at, extra) => { const r = MH.map(() => ''); Object.assign(r, { 0: id, 2: name, 6: cat, 7: bud, 8: size, 9: consent, 10: st, 11: at, 12: '0812345678', 13: 'บ้านเลขที่ 1' }); Object.keys(extra || {}).forEach(k => r[MH.indexOf(k)] = extra[k]); return r; };
+const dmy = (day, t) => { const p = day.split('-'); const M = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec']; return p[2] + '-' + M[+p[1] - 1] + '-' + p[0].slice(2) + ' ' + t; };
+const members = [
+  mrow('MR0001', 'a', 'ทุกหมวด', '300-500', 'M', 'Yes', 'Complete', '24-Sep-26 11:18', { 'Source': 'Instagram', 'Age': '18–23', 'Orders Count': '2' }),
+  mrow('MR0002', 'b', 'เสื้อ, เครื่องประดับ', '<300', 'S', 'No', 'Complete', dmy(Y, '13:57'), { 'Nickname': 'บี', 'Age': '24–29' }),
+  mrow('MR0003', 'c', '', '', '', '', 'Partial', dmy(Y, '20:05'), {}),
+  mrow('MR0004', 'd', 'กระเป๋า', '700+', '-', 'Yes', 'Complete', dmy(Y2, '09:00'), { 'Referred By': 'MR0001' }),
+  mrow('TEST01', 't', 'ทุกหมวด', '<300', 'M', 'Yes', 'Complete', dmy(Y, '10:00'), {}),
+];
+const kpi = { Traffic: sheet('Traffic', 4, TH, traffic), Activity_Log: sheet('Activity_Log', 4, AH, []), Members: sheet('Members', 4, MH, members, 55) };
 const inv = { 'Product Database': sheet('Product Database', 1, PH, prods), 'Web Orders': sheet('Web Orders', 1, WH, orders),
   'Product Edits': sheet('Product Edits', 1, EH, edits, 77), 'Stock Log': sheet('Stock Log', 1, LH, logs, 88),
   'Brand Master': sheet('Brand Master', 1, BH, brands), 'Web Settings': sheet('Web Settings', 1, SH[0], [['Dash Brand Weekly', 'TRUE']]) };
-const kss = { getSheetByName: n => kpi[n] || null, insertSheet: n => (kpi[n] = sheet(n, 4, [], [])) };
+const kss = { getUrl: () => 'https://docs/kpi', getSheetByName: n => kpi[n] || null, insertSheet: n => (kpi[n] = sheet(n, 4, [], [])) };
 const iss = { getSheetByName: n => inv[n] || null, getUrl: () => 'https://docs/inv', insertSheet: n => (inv[n] = sheet(n, 1, [], [])) };
 const pushes = [], props = {};
 const ctx = {
@@ -140,6 +150,25 @@ inv['Web Settings'].g.push(['Dash Daily LINE', 'FALSE']); ctx.dashMorning(); ass
 // ---------- ไม่มีข้อความถึงกลุ่มแบรนด์ ----------
 assert.strictEqual(typeof ctx.dashBrandWeekly, 'undefined');
 assert.strictEqual(typeof ctx.dashBrandDay1, 'undefined');
+
+// ---------- waiting list ----------
+const W = ctx.dashGet_(Y, Y, true).waitlist;
+assert.ok(W.ready);
+assert.deepStrictEqual(J([W.all.added, W.all.done, W.all.partial, W.all.bought, W.all.consent]), [4, 3, 1, 1, 2]);
+assert.deepStrictEqual(J([W.range.added, W.range.done, W.range.partial]), [2, 1, 1]);   // แอดเมื่อวาน (ไม่นับ TEST)
+assert.strictEqual(W.prevAdded, 1);
+const wc = c => W.all.cats.find(x => x.name === c);
+assert.deepStrictEqual(J([wc('เสื้อ').people, wc('เสื้อ').live]), [2, 1]);         // ทุกหมวด + เสื้อ · Linen Shirt
+assert.deepStrictEqual(J([wc('กระเป๋า').people, wc('กระเป๋า').live]), [2, 2]);
+assert.deepStrictEqual(J([wc('เครื่องประดับ').people, wc('เครื่องประดับ').live]), [2, 0]);
+assert.deepStrictEqual(J(W.all.budget.map(b => [b.people, b.web])), [[1, 1], [1, 1], [0, 1], [1, 0]]);
+assert.strictEqual(W.all.dists.find(d => d.title === 'มาจากช่องทาง').rows.find(r => r.label === 'เพื่อนชวน').n, 1);
+assert.strictEqual(W.latest[0].id, 'MR0003'); assert.strictEqual(W.latest[0].time, '20:05');
+assert.strictEqual(W.latest.find(p => p.id === 'MR0002').name, 'บี');
+assert.ok(!JSON.stringify(W).includes('0812345678') && !JSON.stringify(W).includes('บ้านเลขที่'), 'no phone/address');
+assert.ok(/#gid=55$/.test(W.sheetUrl));
+assert.strictEqual(ctx.dashBudget_('300-500'), '300–500'); assert.strictEqual(ctx.dashBudget_('<300'), 'ต่ำกว่า 300');
+assert.strictEqual(ctx.dashBudget_('501-700'), '501–700'); assert.strictEqual(ctx.dashBudget_('700+'), '700 ขึ้นไป'); assert.strictEqual(ctx.dashBudget_(''), '');
 // route ยังเหมือนเดิม
 assert.strictEqual(ctx.webDashRoute_({ action: 'x' }), null);
 assert.ok(ctx.webDashRoute_({ action: 'adminDash', from: Y, to: Y }).products);
