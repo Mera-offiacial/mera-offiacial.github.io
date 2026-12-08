@@ -32,6 +32,9 @@ const BNP = {
   MAX_PHOTO_BYTES: 5 * 1024 * 1024,
   UP_TTL: 21600,         // จำรูปที่อัปโหลดไว้ 6 ชม. (ต้องกดส่งภายในนี้)
   OCCASIONS: ['ใช้ทุกวัน', 'ทำงาน', 'ท่องเที่ยว', 'ออกงาน'],
+  STYLES: ['มินิมอล / เบสิก', 'เกาหลี', 'ญี่ปุ่น', 'Y2K', 'สตรีท', 'วินเทจ / เรโทร', 'สวีท / น่ารัก', 'เรียบหรู', 'โบฮีเมียน / ทะเล', 'สปอร์ตี้', 'ร็อค / กรันจ์'],
+  FITS: ['ไซซ์ทั่วไป', 'Plus size', 'ตัวเล็ก (Petite)', 'ฟรีไซซ์ / Oversize'],
+  GENDERS: ['ผู้หญิง', 'ผู้ชาย', 'Unisex'],
   SOURCES: ['คอลเลกชันก่อนหน้า', 'ไซส์ / สี เหลือ', 'สต็อกเกิน', 'สินค้ามีตำหนิเล็กน้อย'],
 };
 
@@ -130,7 +133,8 @@ function bnpClean_(raw, brand, uploaded) {
   const total = colors.reduce((n, c) => n + c.sizes.reduce((m, s) => m + s.qty, 0), 0);
   return {
     name, category, orig, price, colors, commonPhotos: common, sizeChartPhotos: sizeImgs, weight, dims, total,
-    subType: bnpTxt_(P.subType, 80), occasions: bnpPick_(P.occasions, BNP.OCCASIONS, 6), material: bnpTxt_(P.material, 300),
+    subType: bnpTxt_(P.subType, 80), style: bnpPick_(P.style, BNP.STYLES, 3),
+    fit: BNP.FITS.indexOf(String(P.fit || '')) >= 0 ? String(P.fit) : '', gender: BNP.GENDERS.indexOf(String(P.gender || '')) >= 0 ? String(P.gender) : '', occasions: bnpPick_(P.occasions, BNP.OCCASIONS, 6), material: bnpTxt_(P.material, 300),
     sizeChart: bnpTxt_(P.sizeChart, 2000), detail: bnpTxt_(P.detail, 2000), sources: bnpPick_(P.sources, BNP.SOURCES, 6),
     links: bnpTxt_(P.links, 1000), brandSku: bnpTxt_(P.brandSku, 60), ship: true, consent: true,
   };
@@ -139,6 +143,8 @@ function bnpVarCount_(d) { return d.colors.reduce((n, c) => n + c.sizes.length, 
 function bnpSummary_(d) {
   const L = [];
   L.push('สินค้าใหม่ · ' + d.category + (d.subType ? ' / ' + d.subType : ''));
+  const tag = [d.fit, (d.style || []).join(', '), d.gender].filter(Boolean).join(' · ');
+  if (tag) L.push('แนว: ' + tag);
   L.push('ราคาเดิม ' + d.orig + ' → ขายบนมีร่า ' + d.price + ' บาท (ลด ' + Math.round((1 - d.price / d.orig) * 100) + '%)');
   d.colors.forEach(c => L.push('สี ' + c.name + ': ' + c.sizes.map(s => (s.size === '-' ? 'ไม่มีไซซ์' : s.size) + ' ' + s.qty).join(', ') + ' · รูป ' + c.photos.length));
   if (d.commonPhotos.length) L.push('รูปใช้ได้ทุกสี ' + d.commonPhotos.length + ' รูป');
@@ -251,11 +257,15 @@ function bnpApply_(p) {
   p.colors.forEach(c => { if (c.desc) noteParts.push(c.name + ': ' + c.desc); });
   if (p.weight) noteParts.push('พัสดุ: ' + p.dims.w + ' × ' + p.dims.l + ' × ' + p.dims.h + ' ซม. · ' + p.weight + ' กรัม');
   const det = { size: p.sizeChart || '', description: p.detail || '', material: p.material || '', note: noteParts.join('\n') };
-  if (det.size || det.description || det.material || det.note) {
-    const t = admSheet_().getSheetByName(ADM.INFO_TAB), th = webHeads_(t), ix = h => th.indexOf(h);
+  if (det.size || det.description || det.material || det.note || (p.style || []).length || p.fit || p.gender) {
+    const t = admSheet_().getSheetByName(ADM.INFO_TAB);
+    let th = webHeads_(t);
+    ['Style', 'Size Group', 'Gender'].forEach(h => { if (th.indexOf(h) < 0) { t.getRange(1, th.length + 1).setValue(h); th = th.concat([h]); } });
+    const ix = h => th.indexOf(h);
     const row = new Array(th.length).fill(''), put = (h, v) => { if (ix(h) >= 0) row[ix(h)] = v; };
     put('Brand', brand); put('Product Name', name); put('Size Chart', det.size); put('Description', det.description);
     put('Material', det.material); put('Note', det.note); put('Updated At', now);
+    put('Style', (p.style || []).join(', ')); put('Size Group', p.fit || ''); put('Gender', p.gender || '');
     const m = t.getLastRow() - 1; let at = -1;
     if (m > 0) t.getRange(2, 1, m, 2).getValues().forEach((r, k) => { if (admKey_(r[0], r[1]) === nk) at = k + 2; });
     if (at > 0) t.getRange(at, 1, 1, row.length).setValues([row]); else t.appendRow(row);
@@ -329,7 +339,7 @@ function bnpAdminCard_(id, brand, d, note, sheetUrl) {
   return bnpCard_('NEW REQUEST · ' + id, bnpCardData_(p), {
     alt: '🆕 แบรนด์ลงสินค้าใหม่ · ' + brand + ' · ' + d.name,
     badge: ['รอตรวจ', MERA2_FLEX_UI.orangeBg, MERA2_FLEX_UI.orangeText],
-    rows: [['รูป', bnpPhotoCount_(p) + ' รูป'], ['พัสดุ', bnpParcel_(p)], ['หมายเหตุ', note]],
+    rows: [['แนว', [p.fit, (p.style || []).join(', '), p.gender].filter(Boolean).join(' · ')], ['รูป', bnpPhotoCount_(p) + ' รูป'], ['พัสดุ', bnpParcel_(p)], ['หมายเหตุ', note]],
     button: ['เปิด Product Edits', sheetUrl],
     footer: 'ยังไม่ขึ้นเว็บจนกว่าทีมจะอนุมัติ · อนุมัติ: Status = Approved · ไม่ผ่าน: ใส่เหตุผลใน Admin Note แล้วเลือก Rejected'
   });
