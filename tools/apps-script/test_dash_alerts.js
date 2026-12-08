@@ -137,26 +137,12 @@ assert.strictEqual(pushes.length, 1); assert.strictEqual(pushes[0].to, 'Cadmin')
 // ปิดได้ใน Web Settings
 inv['Web Settings'].g.push(['Dash Daily LINE', 'FALSE']); ctx.dashMorning(); assert.strictEqual(pushes.length, 1);
 
-// ---------- LINE: สรุปสัปดาห์แบรนด์ ----------
-const wk = ctx.dashBrandWeekly(true);
-const nw = wk.find(x => x.brand === 'Narris'); console.log(nw.text + '\n');
-assert.ok(/📊 สรุปสัปดาห์ของ Narris/.test(nw.text) && /ขายได้ 2 ชิ้น · 1,180 บาท/.test(nw.text) && /brand\.html#k=k{32}/.test(nw.text));
-assert.ok(!/Lama/.test(nw.text), 'brand sees only its own numbers');
-assert.strictEqual(wk.find(x => x.brand === 'Kome.offi'), undefined);       // ไม่มีกลุ่ม LINE
-assert.strictEqual(pushes.length, 1, 'dry run sends nothing');
-ctx.dashBrandWeekly({});                                                      // เรียกจาก trigger
-assert.deepStrictEqual(J(pushes.slice(1).map(p => p.to)), ['Cnarris', 'Clama']);
-
-// ---------- LINE: ครบ 1 วันหลังอนุมัติ ----------
-const n0 = pushes.length;
-const d1 = ctx.dashBrandDay1({});
-assert.strictEqual(d1.length, 1); assert.strictEqual(d1[0].id, 'PE-0040');
-console.log(d1[0].text + '\n');
-assert.ok(/Mini Tote ขึ้นเว็บครบ 1 วันแล้ว/.test(d1[0].text));
-assert.strictEqual(pushes.length, n0 + 1); assert.strictEqual(pushes[n0].to, 'Cnarris');
-assert.deepStrictEqual(J(ctx.dashBrandDay1({})), []);                           // ไม่ส่งซ้ำ
+// ---------- ไม่มีข้อความถึงกลุ่มแบรนด์ ----------
+assert.strictEqual(typeof ctx.dashBrandWeekly, 'undefined');
+assert.strictEqual(typeof ctx.dashBrandDay1, 'undefined');
 // route ยังเหมือนเดิม
 assert.strictEqual(ctx.webDashRoute_({ action: 'x' }), null);
 assert.ok(ctx.webDashRoute_({ action: 'adminDash', from: Y, to: Y }).products);
 ctx.dashSetup(); ctx.dashPreview();
+assert.ok(pushes.every(p => p.to === 'Cadmin'), 'only admin group gets messages');
 console.log('ALL PASS');

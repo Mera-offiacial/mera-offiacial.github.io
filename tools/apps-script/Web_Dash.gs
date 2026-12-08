@@ -25,8 +25,6 @@
  *     alerts    รออนุมัติ = Product Edits (Status ว่าง/Pending) · สต็อก = Stock Log ในช่วงที่เลือก (ใช้ของใน Web_BrandStock.gs)
  *   LINE (อ่านอย่างเดียว ไม่แก้ชีต · ปิดได้ใน Web Settings ใส่ FALSE):
  *     dashMorning      ทุกวัน 9 โมง: ดึงสถิติ OA (เดิม) + สรุปเมื่อวานเข้ากลุ่มแอดมิน          ← Web Settings "Dash Daily LINE"
- *     dashBrandWeekly  ทุกวันจันทร์ 10 โมง: สรุปสัปดาห์ก่อนให้กลุ่มแบรนด์ (เฉพาะแบรนด์ที่มีคนดู) ← "Dash Brand Weekly"
- *     dashBrandDay1    ทุกชั่วโมง: สินค้าใหม่ที่อนุมัติครบ 24 ชม. → บอกแบรนด์ว่ามีคนดู/ขายเท่าไร  ← "Dash Brand Day1"
  *   ลองดูข้อความก่อนส่งจริง: Run dashPreview (แสดงใน Execution log ไม่ส่ง LINE)
  */
 var DASH = {
@@ -41,7 +39,6 @@ var DASH = {
   CACHE_SEC: 300,
   OA_CLICK: 'Add LINE OA',
   ADMIN_PAGE: 'https://meraofficial.co/dash.html',
-  DAY1_KEY: 'dash_day1_sent',
   MAX_PRODUCTS: 60,
   MAX_STOCK_ALERTS: 40,
 };
@@ -304,17 +301,6 @@ function dashProducts_(tr, ord, cat, a, b, prev) {
     items: items.slice(0, DASH.MAX_PRODUCTS), more: Math.max(0, items.length - DASH.MAX_PRODUCTS), brands: brands,
   };
 }
-/** สินค้าที่คนดูเยอะแต่ซื้อน้อยสุด (คนดู ≥ minPeople) · ไม่มี = null */
-function dashLowConv_(items, minPeople) {
-  var best = null;
-  items.forEach(function (p) {
-    if (p.people < (minPeople || 20)) return;
-    var r = p.sold / p.people;
-    if (!best || r < best.r || (r === best.r && p.people > best.p.people)) best = { p: p, r: r };
-  });
-  return best ? best.p : null;
-}
-
 /* ============================== แจ้งเตือนจากแบรนด์ ============================== */
 /** รออนุมัติ (Product Edits) + สต็อกที่แบรนด์แก้ในช่วง a..b (Stock Log) */
 function dashAlerts_(a, b) {
@@ -502,107 +488,9 @@ function dashMorning() {
   console.log((sent ? 'ส่งแล้ว\n' : 'ส่งไม่สำเร็จ\n') + text);
 }
 
-/** สรุปสัปดาห์ของแบรนด์ (จันทร์–อาทิตย์ ที่ผ่านมา) · ไม่มีคนดูและไม่มีขาย = null */
-function dashBrandWeekText_(brand, r, portalUrl) {
-  var bk = dashNorm_(brand), B = null;
-  r.products.brands.forEach(function (x) { if (dashNorm_(x.brand) === bk) B = x; });
-  if (!B || (!B.views && !B.sold)) return null;
-  var items = r.products.items.filter(function (p) { return dashNorm_(p.brand) === bk; });
-  var L = ['📊 สรุปสัปดาห์ของ ' + B.brand, dashThDate_(r.from) + ' – ' + dashThDate_(r.to), ''];
-  L.push('👀 คนดูสินค้า ' + dashFmt_(B.views) + ' ครั้ง · ' + dashFmt_(B.people) + ' คน');
-  if (B.prevViews) L.push('     ' + dashPct_(B.views, B.prevViews).trim().replace(/^\(|\)$/g, '') + ' จากสัปดาห์ก่อน');
-  L.push('🛍 ขายได้ ' + dashFmt_(B.sold) + ' ชิ้น' + (B.sold ? ' · ' + dashFmt_(B.amount) + ' บาท' : ''));
-  var top = items.filter(function (p) { return p.views || p.sold; }).slice(0, 3);
-  if (top.length) {
-    L.push('', 'สินค้าคนดูมากสุด');
-    top.forEach(function (p, i) { L.push((i + 1) + '. ' + p.name + ' · ' + dashFmt_(p.views) + ' ครั้ง · ขาย ' + p.sold); });
-  }
-  if (B.sources.length) L.push('', 'คนดูมาจาก', B.sources.map(function (s) { return s.name + ' ' + s.pct + '%'; }).join(' · '));
-  var low = dashLowConv_(items, 20), avg = B.people ? B.sold / B.people : 0;
-  if (low && low.sold / low.people < avg) L.push('', '💡 ' + low.name + ' มีคนดู ' + dashFmt_(low.people) + ' คน แต่ขายได้ ' + low.sold + ' ชิ้น', 'ลองเพิ่มรูปหรือปรับราคาได้ใน Mera Seller');
-  if (portalUrl) L.push('', 'ดูสต็อกและแก้สินค้า: ' + portalUrl);
-  L.push('ทีมมีร่า');
-  return L.join('\n').slice(0, 4900);
-}
-/** แบรนด์ที่มีกลุ่ม LINE (Brand Master: Active, LINE Group ID) */
-function dashBrandGroups_() {
-  var sh = webSS_().getSheetByName('Brand Master'); if (!sh || sh.getLastRow() < 2) return [];
-  var heads = webHeads_(sh), ix = function (n) { return heads.indexOf(n); };
-  var cN = ix('Brand Name'), cG = ix('LINE Group ID'), cA = ix('Active'), cK = ix('Portal Key');
-  if (cN < 0 || cG < 0) return [];
-  return sh.getRange(2, 1, sh.getLastRow() - 1, heads.length).getValues().filter(function (r) {
-    return String(r[cN] || '').trim() && String(r[cG] || '').trim() && (cA < 0 || bstOn_(r[cA], true));
-  }).map(function (r) {
-    var key = cK >= 0 ? String(r[cK] || '').trim() : '';
-    return { brand: String(r[cN]).trim(), group: String(r[cG]).trim(),
-      portal: key ? (typeof webBrandPortalUrl_ === 'function' ? webBrandPortalUrl_(key) : 'https://meraofficial.co/brand.html#k=' + key) : '' };
-  });
-}
-/** ทุกวันจันทร์ 10 โมง: ส่งสรุปสัปดาห์ก่อนให้แต่ละแบรนด์ */
-function dashBrandWeekly(dryRun) {
-  if (dryRun !== true && !dashSetting_('Dash Brand Weekly')) { console.log('ปิดสรุปแบรนด์ไว้ (Web Settings › Dash Brand Weekly)'); return []; }
-  var to = dashAdd_(dashDay_(new Date()), -1), from = dashAdd_(to, -6);
-  var r = dashGet_(from, to, true), out = [];
-  dashBrandGroups_().forEach(function (g) {
-    var text = dashBrandWeekText_(g.brand, r, g.portal);
-    if (!text) { out.push({ brand: g.brand, sent: false, skipped: 'ไม่มีคนดู' }); return; }
-    var sent = dryRun === true ? false : bstNotifyText_(g.group, text);
-    out.push({ brand: g.brand, sent: sent, text: text });
-  });
-  console.log(out.map(function (x) { return x.brand + ': ' + (x.skipped || (x.sent ? 'ส่งแล้ว' : dryRun === true ? 'ตัวอย่าง' : 'ส่งไม่สำเร็จ')) + (x.text ? '\n' + x.text : ''); }).join('\n\n'));
-  return out;
-}
-
-/** สินค้าใหม่ที่ทีมอนุมัติครบ 24 ชม. → บอกแบรนด์ว่ามีคนดู/ขายเท่าไรใน 24 ชม.แรก · ส่งครั้งเดียวต่อคำขอ */
-function dashBrandDay1(dryRun) {
-  if (typeof bstEditRows_ !== 'function') return [];
-  if (dryRun !== true && !dashSetting_('Dash Brand Day1')) return [];
-  var props = PropertiesService.getScriptProperties();
-  var sent = []; try { sent = JSON.parse(props.getProperty(DASH.DAY1_KEY) || '[]'); } catch (e) { sent = []; }
-  var now = Date.now(), due = [];
-  bstEditRows_().forEach(function (r) {
-    if (r.status !== 'Approved' || !r.decidedAt || sent.indexOf(r.id) >= 0) return;
-    var age = now - r.decidedAt; if (age < 864e5 || age > 3 * 864e5) return;    // ครบ 24 ชม. · เกิน 3 วันไม่ส่งย้อน
-    var p = {}; try { p = JSON.parse(r.payload || '{}'); } catch (e) { return; }
-    if (p.type !== 'new') return;
-    due.push({ id: r.id, brand: r.brand, name: (p.changes && p.changes.name) || r.product, t0: r.decidedAt, t1: r.decidedAt + 864e5 });
-  });
-  if (!due.length) return [];
-  var d0 = dashDay_(new Date(Math.min.apply(null, due.map(function (x) { return x.t0; })))), d1 = dashDay_(new Date());
-  var tr = dashTraffic_(SpreadsheetApp.openById(DASH.KPI_ID), d0, d1), ord = dashOrders_(d0, d1, dashCatalog_());
-  var groups = {}; dashBrandGroups_().forEach(function (g) { groups[dashNorm_(g.brand)] = g; });
-  var out = due.map(function (x) {
-    var k = dashKey_(x.brand, x.name), views = 0, people = {}, src = {}, sold = 0, colors = {};
-    var inWin = function (t, d) { return t ? t >= x.t0 && t < x.t1 : d >= dashDay_(new Date(x.t0)) && d <= dashDay_(new Date(x.t1)); };
-    tr.pv.forEach(function (v) { if (dashKey_(v.brand, v.name) === k && inWin(v.t, v.d)) { views++; people[v.vid] = 1; src[v.src] = (src[v.src] || 0) + 1; } });
-    ord.items.forEach(function (o) { if (dashKey_(o.brand, o.name) === k && inWin(o.t, o.d)) { sold += o.qty; if (o.color) colors[o.color] = (colors[o.color] || 0) + o.qty; } });
-    var g = groups[dashNorm_(x.brand)], res = { id: x.id, brand: x.brand, views: views, sold: sold };
-    if (!views && !sold) { res.skipped = 'ไม่มีคนดู'; }
-    else if (!g) { res.skipped = 'ไม่มีกลุ่ม LINE'; }
-    else {
-      var topSrc = Object.keys(src).sort(function (a, b) { return src[b] - src[a]; })[0];
-      var cl = Object.keys(colors).filter(function (c) { return c !== '-'; });
-      res.text = ['👀 ' + x.name + ' ขึ้นเว็บครบ 1 วันแล้วค่ะ', '',
-        '• มีคนเปิดดู ' + dashFmt_(views) + ' ครั้ง · ' + dashFmt_(Object.keys(people).length) + ' คน',
-        '• ขายได้ ' + sold + ' ชิ้น' + (cl.length ? ' (' + cl.map(function (c) { return 'สี' + c + (colors[c] > 1 || cl.length > 1 ? ' ' + colors[c] : ''); }).join(', ') + ')' : ''),
-      ].concat(topSrc ? ['• คนดูส่วนใหญ่มาจาก ' + topSrc] : []).concat(['', 'ทีมมีร่าจะส่งสรุปให้ทุกวันจันทร์นะคะ']).join('\n');
-      res.sent = dryRun === true ? false : bstNotifyText_(g.group, res.text);
-    }
-    if (dryRun !== true && (res.skipped || res.sent)) sent.push(x.id);
-    return res;
-  });
-  if (dryRun !== true) props.setProperty(DASH.DAY1_KEY, JSON.stringify(sent.slice(-300)));
-  console.log(JSON.stringify(out, null, 1));
-  return out;
-}
-
 /** ดูข้อความทั้งหมดก่อนส่งจริง (ไม่ส่ง LINE) */
 function dashPreview() {
   console.log('===== สรุปรายวัน (กลุ่มแอดมิน) =====\n' + dashDailyText_());
-  console.log('===== สรุปสัปดาห์ (กลุ่มแบรนด์) =====');
-  dashBrandWeekly(true);
-  console.log('===== ครบ 1 วันหลังอนุมัติ =====');
-  var d = dashBrandDay1(true); if (!d.length) console.log('ตอนนี้ยังไม่มีสินค้าใหม่ที่อนุมัติครบ 24 ชม.');
 }
 
 /* ============================== ใช้เอง ============================== */
@@ -611,12 +499,14 @@ function dashSetup() {
   dashOaSheet_(SpreadsheetApp.openById(DASH.KPI_ID));
   try { dashOaSync(); } catch (e) { console.warn('ดึงสถิติ LINE ไม่ได้: ' + e.message); }
   var trig = ScriptApp.getProjectTriggers();
-  // trigger เดิม dashOaSync → แทนด้วย dashMorning (ดึง OA + ส่งสรุป)
-  trig.forEach(function (t) { if (t.getHandlerFunction() === 'dashOaSync') ScriptApp.deleteTrigger(t); });
+  // trigger เดิม dashOaSync → แทนด้วย dashMorning (ดึง OA + ส่งสรุป) · ไม่มีข้อความถึงกลุ่มแบรนด์
+  trig = trig.filter(function (t) {
+    var fn = t.getHandlerFunction();
+    if (fn === 'dashOaSync' || fn === 'dashBrandWeekly' || fn === 'dashBrandDay1') { ScriptApp.deleteTrigger(t); return false; }
+    return true;
+  });
   var has = function (fn) { return trig.some(function (t) { return t.getHandlerFunction() === fn; }); };
   if (!has('dashMorning')) ScriptApp.newTrigger('dashMorning').timeBased().everyDays(1).atHour(9).inTimezone(DASH.TZ).create();
-  if (!has('dashBrandWeekly')) ScriptApp.newTrigger('dashBrandWeekly').timeBased().onWeekDay(ScriptApp.WeekDay.MONDAY).atHour(10).inTimezone(DASH.TZ).create();
-  if (!has('dashBrandDay1')) ScriptApp.newTrigger('dashBrandDay1').timeBased().everyHours(1).create();
   var r = dashGet_('', '', true);
   console.log('7 วันล่าสุด: ' + JSON.stringify(r.totals) + ' · เพื่อน OA: ' + JSON.stringify(r.oa));
   console.log('คนดูสินค้า: ' + JSON.stringify(r.products.totals) + ' · รออนุมัติ ' + r.alerts.pending.length + ' · สต็อก ' + r.alerts.stock.length);
