@@ -27,6 +27,7 @@ const BNP = {
   MAX_SIZES: 12,
   MAX_PER_COLOR: 5,      // รูปต่อสี
   MAX_COMMON: 5,         // รูปที่ใช้ได้ทุกสี
+  MAX_SIZE_IMGS: 3,      // รูปตารางไซซ์
   MAX_QTY: 500,          // ต่อสี/ไซซ์
   MAX_PHOTO_BYTES: 5 * 1024 * 1024,
   UP_TTL: 21600,         // จำรูปที่อัปโหลดไว้ 6 ชม. (ต้องกดส่งภายในนี้)
@@ -112,16 +113,23 @@ function bnpClean_(raw, brand, uploaded) {
     if (!photos.length) throw bad('สี ' + cn + ': ใส่รูปของสีนี้อย่างน้อย 1 รูปนะคะ');
     if (photos.length > BNP.MAX_PER_COLOR) throw bad('สี ' + cn + ': รูปได้ไม่เกิน ' + BNP.MAX_PER_COLOR + ' รูปค่ะ');
     if (!photos.every(own)) throw bad('รูปบางรูปหมดอายุแล้ว ลบแล้วเพิ่มรูปใหม่อีกครั้งนะคะ');
-    colors.push({ name: cn, sizes, photos });
+    colors.push({ name: cn, sizes, photos, desc: bnpTxt_(c.desc, 300) });
   });
   const common = (Array.isArray(P.commonPhotos) ? P.commonPhotos : []).map(String);
   if (common.length > BNP.MAX_COMMON) throw bad('รูปที่ใช้ได้ทุกสีได้ไม่เกิน ' + BNP.MAX_COMMON + ' รูปค่ะ');
   if (!common.every(own)) throw bad('รูปบางรูปหมดอายุแล้ว ลบแล้วเพิ่มรูปใหม่อีกครั้งนะคะ');
+  const sizeImgs = (Array.isArray(P.sizeChartPhotos) ? P.sizeChartPhotos : []).map(String);
+  if (sizeImgs.length > BNP.MAX_SIZE_IMGS) throw bad('รูปตารางไซซ์ได้ไม่เกิน ' + BNP.MAX_SIZE_IMGS + ' รูปค่ะ');
+  if (!sizeImgs.every(own)) throw bad('รูปบางรูปหมดอายุแล้ว ลบแล้วเพิ่มรูปใหม่อีกครั้งนะคะ');
+  const weight = Math.round(bnpNum_(P.weight)), D = P.dims && typeof P.dims === 'object' ? P.dims : {};
+  const dims = { w: bnpNum_(D.w), l: bnpNum_(D.l), h: bnpNum_(D.h) };
+  if (!(weight > 0) || weight > 50000) throw bad('ใส่น้ำหนักพัสดุ (กรัม) ด้วยนะคะ');
+  if (!(dims.w > 0 && dims.l > 0 && dims.h > 0) || dims.w > 300 || dims.l > 300 || dims.h > 300) throw bad('ใส่ขนาดพัสดุ กว้าง × ยาว × สูง (ซม.) ให้ครบนะคะ');
   if (P.ship !== true) throw bad('ติ๊กยืนยันว่าจัดส่งได้ภายใน 1–3 วันทำการก่อนนะคะ');
   if (P.consent !== true) throw bad('ติ๊กยืนยันการรับรองสภาพสินค้าก่อนนะคะ');
   const total = colors.reduce((n, c) => n + c.sizes.reduce((m, s) => m + s.qty, 0), 0);
   return {
-    name, category, orig, price, colors, commonPhotos: common, total,
+    name, category, orig, price, colors, commonPhotos: common, sizeChartPhotos: sizeImgs, weight, dims, total,
     subType: bnpTxt_(P.subType, 80), occasions: bnpPick_(P.occasions, BNP.OCCASIONS, 6), material: bnpTxt_(P.material, 300),
     sizeChart: bnpTxt_(P.sizeChart, 2000), detail: bnpTxt_(P.detail, 2000), sources: bnpPick_(P.sources, BNP.SOURCES, 6),
     links: bnpTxt_(P.links, 1000), brandSku: bnpTxt_(P.brandSku, 60), ship: true, consent: true,
@@ -134,6 +142,8 @@ function bnpSummary_(d) {
   L.push('ราคาเดิม ' + d.orig + ' → ขายบนมีร่า ' + d.price + ' บาท (ลด ' + Math.round((1 - d.price / d.orig) * 100) + '%)');
   d.colors.forEach(c => L.push('สี ' + c.name + ': ' + c.sizes.map(s => (s.size === '-' ? 'ไม่มีไซซ์' : s.size) + ' ' + s.qty).join(', ') + ' · รูป ' + c.photos.length));
   if (d.commonPhotos.length) L.push('รูปใช้ได้ทุกสี ' + d.commonPhotos.length + ' รูป');
+  if ((d.sizeChartPhotos || []).length) L.push('รูปตารางไซซ์ ' + d.sizeChartPhotos.length + ' รูป');
+  if (d.weight) L.push('พัสดุ ' + d.dims.w + '×' + d.dims.l + '×' + d.dims.h + ' ซม. · ' + d.weight + ' กรัม');
   L.push('รวม ' + d.total + ' ชิ้น · ' + bnpVarCount_(d) + ' SKU');
   if (d.brandSku) L.push('รหัสแบรนด์: ' + d.brandSku);
   return L;
@@ -219,7 +229,7 @@ function bnpApply_(p) {
   let prodImgs;
   if (p.colors.length === 1) prodImgs = p.colors[0].photos.concat(common);   // สีเดียว: รูปทั้งหมดเป็นชุดเดียว
   else { prodImgs = common.slice(); p.colors.forEach(c => { if (prodImgs.length < BNP.MAX_COMMON + p.colors.length) prodImgs.push(c.photos[0]); }); }
-  prodImgs = prodImgs.slice(0, ADM.IMG_MAX || 15);
+  prodImgs = prodImgs.concat(p.sizeChartPhotos || []).slice(0, ADM.IMG_MAX || 15);
   const imgRows = [['product', nk, prodImgs.join('\n'), now, stamp]];
   if (p.colors.length > 1)
     p.colors.forEach(c => imgRows.push(['color', nk + '|' + c.name, c.photos.join('\n'), now, stamp]));
@@ -236,6 +246,8 @@ function bnpApply_(p) {
   if ((p.occasions || []).length) noteParts.push('โอกาสใช้งาน: ' + p.occasions.join(', '));
   if ((p.sources || []).length) noteParts.push('ที่มาสินค้า: ' + p.sources.join(', '));
   if (p.links) noteParts.push('ลิงก์ช่องทางอื่น: ' + p.links);
+  p.colors.forEach(c => { if (c.desc) noteParts.push(c.name + ': ' + c.desc); });
+  if (p.weight) noteParts.push('พัสดุ: ' + p.dims.w + ' × ' + p.dims.l + ' × ' + p.dims.h + ' ซม. · ' + p.weight + ' กรัม');
   const det = { size: p.sizeChart || '', description: p.detail || '', material: p.material || '', note: noteParts.join('\n') };
   if (det.size || det.description || det.material || det.note) {
     const t = admSheet_().getSheetByName(ADM.INFO_TAB), th = webHeads_(t), ix = h => th.indexOf(h);

@@ -73,10 +73,10 @@ function t(name, cond, info) { if (cond) pass++; else { fail++; console.log('FAI
 const NK = 'narriskey0000000000000000000000a';
 const up = (w, n) => { const out = []; for (let i = 0; i < n; i++) { const r = w.call({ action: 'brandNewPhoto', key: NK, photo: { mime: 'image/jpeg', data: 'QUFB' } }); out.push(r.url); } return out; };
 const base = (w, over) => {
-  const [a1, a2, b1, c1] = up(w, 4);
+  const [a1, a2, b1, c1, s1] = up(w, 5);
   return Object.assign({ name: 'Mini Tote', category: 'กระเป๋า', orig: '1,290', price: '590', ship: true, consent: true,
-    colors: [{ name: 'ครีม', sizes: [{ size: '-', qty: 6 }], photos: [a1, a2] }, { name: 'ดำ', sizes: [{ size: '-', qty: 4 }], photos: [b1] }],
-    commonPhotos: [c1], occasions: ['ทำงาน', 'ใช้ทุกวัน', 'มั่ว'], sources: ['คอลเลกชันก่อนหน้า'], material: 'หนัง PU', sizeChart: 'กว้าง 25 สูง 20 ซม.', detail: 'มีซิป', subType: 'กระเป๋าสะพาย', brandSku: 'NR-01', links: 'https://shopee/x' }, over || {});
+    colors: [{ name: 'ครีม', sizes: [{ size: '-', qty: 6 }], photos: [a1, a2], desc: 'สีจริงเข้มกว่า' }, { name: 'ดำ', sizes: [{ size: '-', qty: 4 }], photos: [b1] }],
+    commonPhotos: [c1], sizeChartPhotos: [s1], weight: '450', dims: { w: 30, l: 25, h: 10 }, occasions: ['ทำงาน', 'ใช้ทุกวัน', 'มั่ว'], sources: ['คอลเลกชันก่อนหน้า'], material: 'หนัง PU', sizeChart: 'กว้าง 25 สูง 20 ซม.', detail: 'มีซิป', subType: 'กระเป๋าสะพาย', brandSku: 'NR-01', links: 'https://shopee/x' }, over || {});
 };
 const decide = (w, status, note) => { const sh = w.sheets['Product Edits'], row = sh.rows.length; if (note) sh.rows[row - 1][6] = note; sh.rows[row - 1][5] = status;
   w.ctx.bstOnEdit({ range: sh.getRange(row, 6) }); return sh.rows[row - 1]; };
@@ -112,9 +112,11 @@ const PD = w => w.sheets['Product Database'];
   t('sku fields', rows[0][4] === 'ครีม' && rows[0][3] === '-' && rows[0][5] === 6 && rows[0][6] === 1290 && rows[0][7] === 590 && rows[0][10] === 'ACTIVE' && rows[0][11] === 'กระเป๋า' && rows[0][14] === 6 && rows[0][15] === 'NR-01' && rows[0][16] === 'Mera Seller' && /, /.test(rows[0][22]), rows[0]);
   const img = w.admin.Images.rows;
   const prod = img.find(x => x[0] === 'product' && x[1] === 'narris|mini tote'), cc = img.filter(x => x[0] === 'color' && /^narris\|mini tote\|/.test(x[1]));
-  t('product images = common + first of each color', prod && prod[2].split('\n').length === 3, prod);
+  t('product images = common + first of each color + size chart', prod && prod[2].split('\n').length === 4 && prod[2].split('\n')[3] === p.sizeChartPhotos[0], prod);
+  t('option desc in note', /ครีม: สีจริงเข้มกว่า/.test(w.admin['Product Details'].rows.find(x => x[1] === 'Mini Tote')[7]));
   t('color rows', cc.length === 2 && cc[0][1] === 'narris|mini tote|ครีม' && cc[0][2].split('\n').length === 2, cc);
   const det = w.admin['Product Details'].rows.find(x => x[1] === 'Mini Tote');
+  t('note has parcel', det && /พัสดุ: 30 × 25 × 10 ซม. · 450 กรัม/.test(det[7]), det);
   t('details', det && det[2] === 'กว้าง 25 สูง 20 ซม.' && det[3] === 'มีซิป' && det[4] === 'หนัง PU' && /โอกาสใช้งาน: ทำงาน, ใช้ทุกวัน/.test(det[7]) && /ประเภท: กระเป๋าสะพาย/.test(det[7]), det);
   t('brand notified', w.pushes.length === 2 && w.pushes[1].to === 'Cnarris' && /อนุมัติ/.test(w.pushes[1].messages[0].text), w.pushes[1]);
   const pr = w.call({ action: 'brandProducts', key: NK });
@@ -127,13 +129,13 @@ const PD = w => w.sheets['Product Database'];
 // 4 single color: no color rows, product = all photos
 { const w = world(), [a, b] = up(w, 2);
   w.call({ action: 'brandNewProduct', key: NK, clientRef: 's', product: { name: 'Tee', category: 'เสื้อ', orig: 500, price: 300, ship: true, consent: true,
-    colors: [{ name: '', sizes: [{ size: 'S', qty: 2 }, { size: 'M', qty: 3 }], photos: [a, b] }] } });
+    weight: 200, dims: { w: 20, l: 15, h: 3 }, colors: [{ name: '', sizes: [{ size: 'S', qty: 2 }, { size: 'M', qty: 3 }], photos: [a, b] }] } });
   decide(w, 'Approved');
   const rows = PD(w).rows.filter(x => x[2] === 'Tee');
   t('single color 2 sizes', rows.length === 2 && rows[0][4] === 'ไม่ระบุสี' && rows[1][3] === 'M', rows);
   const img = w.admin.Images.rows;
   t('single color images', img.some(x => x[0] === 'product' && x[1] === 'narris|tee' && x[2].split('\n').length === 2) && !img.some(x => x[0] === 'color' && /tee/.test(x[1])));
-  t('no details row when empty', !w.admin['Product Details'].rows.some(x => x[1] === 'Tee')); }
+  t('details row has parcel only', w.admin['Product Details'].rows.some(x => x[1] === 'Tee' && /พัสดุ: 20 × 15 × 3/.test(x[7]))); }
 // 5 rejected
 { const w = world(), p = base(w);
   w.call({ action: 'brandNewProduct', key: NK, clientRef: 'r', product: p });
@@ -155,6 +157,8 @@ const PD = w => w.sheets['Product Database'];
   bad({ colors: [{ name: 'ครีม', sizes: [{ size: 'S', qty: 0 }], photos: ['x'] }] }, /จำนวน/, 'qty 0');
   bad({ colors: [{ name: 'ครีม', sizes: [{ size: 'S', qty: 1 }], photos: ['https://lh3.googleusercontent.com/d/ZZZZZZZZZZZZZZZZZZZZZZZZZ'] }] }, /หมดอายุ/, 'foreign photo');
   bad({ ship: false }, /1–3 วัน/, 'ship');
+  bad({ weight: '' }, /น้ำหนัก/, 'weight');
+  bad({ dims: { w: 10, l: 0, h: 5 } }, /ขนาดพัสดุ/, 'dims');
   bad({ consent: false }, /สภาพสินค้า/, 'consent');
   bad({ name: 'Hobo Bag' }, /มีสินค้าชื่อ/, 'existing');
   const two = base(w); two.colors[1].name = 'ครีม '; const r = w.call({ action: 'brandNewProduct', key: NK, product: two });
