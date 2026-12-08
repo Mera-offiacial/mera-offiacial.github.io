@@ -33,6 +33,7 @@ var PUB = {
   DB: 'Product Database',
   FORM_TABS: /^(Form Responses|Product Responses)/i,          // แท็บคำตอบฟอร์มลงสินค้า (ทุกฟอร์ม)
   IMG_HEAD: /รูป|image|photo/i,                                 // คอลัมน์ที่มีรูป
+  SKIP_HEAD: /qr|คิวอาร์|รับเงิน|บัญชี/i,                         // ห้ามเปิดแชร์: QR รับเงิน / ข้อมูลบัญชีของแบรนด์
   REPO: 'Mera-offiacial/mera-offiacial.github.io',
   WORKFLOW: 'pages.yml',
   MIN_GAP_MS: 3 * 60 * 1000                                     // สั่งอัปเดตเว็บห่างกันอย่างน้อย 3 นาที
@@ -54,6 +55,7 @@ function pubSetup() {
   });
   ScriptApp.newTrigger('pubTick').timeBased().everyMinutes(5).create();
   var r = pubShareAll();
+  pubUnshareQr();
   pubSet_({ dbCount: pubDbCount_() });
   var d = pubDeployNow();
   console.log('ตั้ง trigger ทุก 5 นาทีแล้ว · เปิดแชร์ ' + r.shared + ' ไฟล์ · แชร์ไม่ได้ ' + r.failed + ' ไฟล์ · อัปเดตเว็บ: ' + d);
@@ -90,7 +92,7 @@ function pubShare_(all) {
     var last = sh.getLastRow(), lc = sh.getLastColumn();
     if (last < 2 || lc < 1) return;
     var heads = sh.getRange(1, 1, 1, lc).getValues()[0];
-    var cols = []; heads.forEach(function (h, i) { if (PUB.IMG_HEAD.test(String(h || ''))) cols.push(i); });
+    var cols = []; heads.forEach(function (h, i) { h = String(h || ''); if (PUB.IMG_HEAD.test(h) && !PUB.SKIP_HEAD.test(h)) cols.push(i); });
     if (!cols.length) return;
     var key = String(sh.getSheetId()), done = Number(rows[key] || 1);
     var from = all ? 2 : Math.max(2, done - 5);
@@ -134,6 +136,32 @@ function pubShareFile_(id) {
     console.warn('แชร์ไม่ได้ ' + id + ': ' + e);
     return 'failed';
   }
+}
+
+// ปิดแชร์รูป QR รับเงินของแบรนด์ (ให้เหลือเฉพาะคนที่ได้รับสิทธิ์) · pubSetup เรียกให้ · Run เองซ้ำได้
+function pubUnshareQr() {
+  var ss = SpreadsheetApp.openById(PUB.SHEET_ID), out = { closed: 0, private: 0, failed: 0 };
+  ss.getSheets().forEach(function (sh) {
+    if (!PUB.FORM_TABS.test(sh.getName())) return;
+    var last = sh.getLastRow(), lc = sh.getLastColumn();
+    if (last < 2 || lc < 1) return;
+    var heads = sh.getRange(1, 1, 1, lc).getValues()[0], cols = [];
+    heads.forEach(function (h, i) { if (PUB.SKIP_HEAD.test(String(h || ''))) cols.push(i); });
+    if (!cols.length) return;
+    sh.getRange(2, 1, last - 1, lc).getValues().forEach(function (row) {
+      cols.forEach(function (c) {
+        pubDriveIds_(row[c]).forEach(function (id) {
+          try {
+            var f = DriveApp.getFileById(id);
+            if (f.getSharingAccess() === DriveApp.Access.PRIVATE) { out.private++; return; }
+            f.setSharing(DriveApp.Access.PRIVATE, DriveApp.Permission.NONE); out.closed++;
+          } catch (e) { out.failed++; console.warn('ปิดแชร์ QR ไม่ได้ ' + id + ': ' + e); }
+        });
+      });
+    });
+  });
+  console.log('QR รับเงิน: ปิดแชร์ ' + out.closed + ' · เป็นส่วนตัวอยู่แล้ว ' + out.private + ' · ทำไม่ได้ ' + out.failed);
+  return out;
 }
 
 /* ---------- สั่งอัปเดตเว็บ ---------- */
