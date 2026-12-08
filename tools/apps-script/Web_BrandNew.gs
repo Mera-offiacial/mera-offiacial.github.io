@@ -169,11 +169,12 @@ function bnpCreate_(b) {
     const lines = bnpSummary_(d);
     const payload = Object.assign({ type: 'new', brand, product: d.name, note }, d);
     sh.appendRow([id, new Date(), brand, d.name, lines.join('\n') + (note ? '\nหมายเหตุ: ' + note : ''), 'Pending', '', '', '', '', JSON.stringify(payload)]);
-    const notified = bstNotifyText_(webProp_('ADMIN_GROUP_ID', ''),
+    const sheetUrl = webSS_().getUrl() + '#gid=' + sh.getSheetId();
+    const notified = bnpPush_(webProp_('ADMIN_GROUP_ID', ''), bnpAdminCard_(id, brand, d, note, sheetUrl),
       '🆕 แบรนด์ลงสินค้าใหม่ · ' + brand + '\n' + id + ' · ' + d.name + '\n\n' + lines.map(l => '• ' + l).join('\n') +
       (note ? '\n\nหมายเหตุจากแบรนด์: ' + note : '') +
       '\n\nยังไม่ขึ้นเว็บจนกว่าทีมจะอนุมัติ (ดูรูปได้จากลิงก์ใน Payload)\nอนุมัติ: แท็บ Product Edits → Status = Approved\nไม่ผ่าน: ใส่เหตุผลใน Admin Note แล้วเลือก Rejected\n' +
-      webSS_().getUrl() + '#gid=' + sh.getSheetId());
+      sheetUrl);
     if (doneKey) cache.put(doneKey, id, 21600);
     return { duplicate: false, id, notified };
   });
@@ -218,6 +219,7 @@ function bnpApply_(p) {
     put(C.pct, orig ? 1 - price / orig : ''); put(C.status, 'ACTIVE'); put(C.cat, p.category); put(C.sold, 0);
     put(C.inv, 'IN STOCK'); put(C.remain, s.qty); put(C.source, 'Mera Seller'); put(C.created, now);
     put(cBrandSku, p.brandSku || ''); put(C.img, c.photos.concat(p.commonPhotos || []).join(', '));
+    s.sku = row[C.sku];
     out.push(row);
   }));
   db.getRange(db.getLastRow() + 1, 1, out.length, heads.length).setValues(out);
@@ -264,7 +266,106 @@ function bnpApply_(p) {
   return 'ลงสินค้าแล้ว: ' + done.join(', ');
 }
 
+/* ---------- การ์ด LINE หน้าตาเดียวกับ Mera Automation (ใช้ตัวช่วยใน MeraFlexCards.gs) ---------- */
+function bnpHasFlex_() {
+  return typeof mera2FlexHeader_ === 'function' && typeof mera2FlexVariantRow_ === 'function' && typeof MERA2_FLEX_UI !== 'undefined';
+}
+// ส่งการ์ดก่อน ถ้าส่งไม่ได้ (เช่น การ์ดผิดรูปแบบ) ส่งข้อความธรรมดาแทน
+function bnpPush_(to, flex, text) {
+  const token = webProp_('LINE_CHANNEL_ACCESS_TOKEN', '');
+  if (!to || !token) return false;
+  if (flex) {
+    try {
+      const res = UrlFetchApp.fetch('https://api.line.me/v2/bot/message/push', {
+        method: 'post', contentType: 'application/json', muteHttpExceptions: true,
+        headers: { Authorization: 'Bearer ' + token }, payload: JSON.stringify({ to: to, messages: [flex] }) });
+      if (res.getResponseCode() === 200) return true;
+      console.error('bnpPush_ flex ' + res.getResponseCode() + ' ' + res.getContentText());
+    } catch (e) { console.error('bnpPush_ flex ' + e); }
+  }
+  return bstNotifyText_(to, text);
+}
+function bnpCard_(title, d, opt) {
+  if (!bnpHasFlex_()) return null;
+  const U = MERA2_FLEX_UI, o = opt || {}, rows = [mera2FlexVariantHeader_()];
+  let total = 0, n = 0;
+  d.colors.forEach(c => c.sizes.forEach(z => {
+    total += Number(z.qty) || 0;
+    if (n++ < 10) rows.push(mera2FlexVariantRow_(z.size && z.size !== '-' ? z.size : 'Free Size', c.name || 'ไม่ระบุสี', Number(z.qty) || 0, z.sku || ''));
+  }));
+  if (n > 10) rows.push({ type: 'text', text: 'และอีก ' + (n - 10) + ' รายการ', size: 'xxs', color: U.muted, margin: 'sm', wrap: true });
+  if (typeof mera2FlexTotalRow_ === 'function') rows.push({ type: 'separator', margin: 'md', color: U.pink }, mera2FlexTotalRow_(total));
+  const body = [
+    { type: 'text', text: String(d.brand || ''), color: U.deepRed, size: 'xs', weight: 'bold', wrap: true },
+    { type: 'text', text: String(d.name || ''), size: 'lg', weight: 'bold', wrap: true, color: U.dark }
+  ];
+  if (o.badge && typeof mera2FlexStatusBadge_ === 'function') body.unshift(mera2FlexStatusBadge_(o.badge[0], o.badge[1], o.badge[2]));
+  if (d.category && typeof mera2FlexCategoryBadge_ === 'function') body.push(mera2FlexCategoryBadge_(d.category));
+  if (typeof mera2FlexPriceRow_ === 'function') body.push(mera2FlexPriceRow_(d.price, d.orig));
+  body.push({ type: 'separator', margin: 'lg', color: U.pink }, { type: 'box', layout: 'vertical', spacing: 'sm', margin: 'lg', contents: rows });
+  const kv = (o.rows || []).filter(r => r && r[1]);
+  if (kv.length) body.push({ type: 'separator', margin: 'lg', color: U.pink }, { type: 'box', layout: 'vertical', margin: 'md', contents: kv.map(r => mera2FlexKeyValueRow_(r[0], r[1])) });
+  const footer = mera2FlexFooter_(o.footer || '');
+  if (o.button) footer.contents.unshift({ type: 'button', style: 'primary', height: 'sm', color: U.deepRed, action: { type: 'uri', label: o.button[0].slice(0, 20), uri: o.button[1] } });
+  const date = typeof mera2FlexFormatDate_ === 'function' ? mera2FlexFormatDate_(new Date(), 'dd/MM/yyyy') : Utilities.formatDate(new Date(), BST.TZ, 'dd/MM/yyyy');
+  return { type: 'flex', altText: String(o.alt || (title + ' ' + d.brand + ' ' + d.name)).slice(0, 380), contents: {
+    type: 'bubble', size: 'mega', header: mera2FlexHeader_(title, date),
+    body: { type: 'box', layout: 'vertical', paddingAll: '18px', spacing: 'md', contents: body },
+    footer: footer, styles: typeof mera2FlexStyles_ === 'function' ? mera2FlexStyles_() : undefined } };
+}
+function bnpCardData_(p) {
+  return { brand: p.brand, name: p.product || p.name, category: p.category, price: p.price, orig: p.orig, colors: p.colors || [] };
+}
+function bnpPhotoCount_(p) {
+  return (p.colors || []).reduce((m, c) => m + (c.photos || []).length, 0) + (p.commonPhotos || []).length + (p.sizeChartPhotos || []).length;
+}
+function bnpParcel_(p) {
+  return p.weight && p.dims ? p.dims.w + '×' + p.dims.l + '×' + p.dims.h + ' ซม. · ' + p.weight + ' กรัม' : '';
+}
+// กลุ่มแอดมิน: มีคำขอลงสินค้าใหม่
+function bnpAdminCard_(id, brand, d, note, sheetUrl) {
+  if (!bnpHasFlex_()) return null;
+  const p = Object.assign({ brand: brand, product: d.name }, d);
+  return bnpCard_('NEW REQUEST · ' + id, bnpCardData_(p), {
+    alt: '🆕 แบรนด์ลงสินค้าใหม่ · ' + brand + ' · ' + d.name,
+    badge: ['รอตรวจ', MERA2_FLEX_UI.orangeBg, MERA2_FLEX_UI.orangeText],
+    rows: [['รูป', bnpPhotoCount_(p) + ' รูป'], ['พัสดุ', bnpParcel_(p)], ['หมายเหตุ', note]],
+    button: ['เปิด Product Edits', sheetUrl],
+    footer: 'ยังไม่ขึ้นเว็บจนกว่าทีมจะอนุมัติ · อนุมัติ: Status = Approved · ไม่ผ่าน: ใส่เหตุผลใน Admin Note แล้วเลือก Rejected'
+  });
+}
+// กลุ่มแบรนด์: ผลตรวจ (เรียกจาก bstDecide_ เมื่อ Payload.type = new)
+function bnpNotifyBrand_(p, status, note, id) {
+  const to = bstBrandGroup_(p.brand), ok = status === 'Approved';
+  const text = ok
+    ? '✅ ทีม Mera อนุมัติสินค้าใหม่แล้ว\n' + id + ' · ' + p.product + (note ? '\n\nจากทีม Mera: ' + note : '') + '\n\nขึ้นหน้าเว็บภายใน 10 นาทีค่ะ'
+    : '❌ สินค้าใหม่ยังไม่ผ่าน\n' + id + ' · ' + p.product + '\n\nเหตุผล: ' + (note || '-') + '\n\nแก้ไขแล้วส่งใหม่ได้ในหน้า Mera Seller ค่ะ';
+  const card = bnpHasFlex_() ? bnpCard_(ok ? 'NEW INVENTORY' : 'ยังไม่ผ่าน · ' + id, bnpCardData_(p), ok
+    ? { alt: 'NEW INVENTORY: ' + p.brand + ' ' + p.product, badge: ['อนุมัติแล้ว', MERA2_FLEX_UI.greenBg, MERA2_FLEX_UI.greenText], rows: [['จากทีม Mera', note]], footer: 'ขึ้นหน้าเว็บภายใน 10 นาที' }
+    : { alt: '❌ สินค้าใหม่ยังไม่ผ่าน · ' + p.product, badge: ['ยังไม่ผ่าน', MERA2_FLEX_UI.redBg, MERA2_FLEX_UI.redText], rows: [['เหตุผล', note || '-']], footer: 'แก้ไขแล้วส่งใหม่ได้ในหน้า Mera Seller' }) : null;
+  return bnpPush_(to, card, text);
+}
+
 /* ---------- ทดสอบในหน้า Apps Script (Run) ---------- */
+// Run เพื่อให้ LINE ตรวจรูปแบบการ์ดจริง (ไม่ส่งข้อความเข้ากลุ่ม)
+function bnpCardTest() {
+  if (!bnpHasFlex_()) return console.log('⚠️ ไม่พบตัวช่วยการ์ดใน MeraFlexCards.gs → จะส่งเป็นข้อความธรรมดา');
+  const d = { name: 'ตัวอย่าง Mini Tote', category: 'กระเป๋า', price: 590, orig: 1290, weight: 450, dims: { w: 30, l: 25, h: 10 }, commonPhotos: [], sizeChartPhotos: [],
+    colors: [{ name: 'ครีม', photos: ['a', 'b'], sizes: [{ size: 'S', qty: 3, sku: 'MRA001' }, { size: 'M', qty: 5, sku: 'MRA002' }] }, { name: 'ดำ', photos: ['c'], sizes: [{ size: '-', qty: 2, sku: 'MRA003' }] }] };
+  const p = Object.assign({ brand: 'Manitui', product: d.name }, d);
+  const cards = {
+    admin: bnpAdminCard_('PE-TEST', 'Manitui', d, 'ทดสอบ', webSS_().getUrl()),
+    approved: bnpCard_('NEW INVENTORY', bnpCardData_(p), { badge: ['อนุมัติแล้ว', MERA2_FLEX_UI.greenBg, MERA2_FLEX_UI.greenText], rows: [['จากทีม Mera', 'ทดสอบ']], footer: 'ขึ้นหน้าเว็บภายใน 10 นาที' }),
+    rejected: bnpCard_('ยังไม่ผ่าน · PE-TEST', bnpCardData_(p), { badge: ['ยังไม่ผ่าน', MERA2_FLEX_UI.redBg, MERA2_FLEX_UI.redText], rows: [['เหตุผล', 'รูปไม่ชัด']], footer: 'แก้ไขแล้วส่งใหม่ได้ในหน้า Mera Seller' })
+  };
+  const token = webProp_('LINE_CHANNEL_ACCESS_TOKEN', '');
+  Object.keys(cards).forEach(k => {
+    const res = UrlFetchApp.fetch('https://api.line.me/v2/bot/message/validate/push', { method: 'post', contentType: 'application/json', muteHttpExceptions: true,
+      headers: { Authorization: 'Bearer ' + token }, payload: JSON.stringify({ messages: [cards[k]] }) });
+    console.log(k + ': ' + (res.getResponseCode() === 200 ? 'ผ่าน ✓' : res.getResponseCode() + ' ' + res.getContentText()));
+  });
+}
+
 function bnpStatus() {
   console.log('Web_BrandNew พร้อม · ' + [typeof bstApply_ === 'function' ? 'bstApply_ ✓' : 'ไม่พบ bstApply_', typeof admFolder_ === 'function' ? 'admFolder_ ✓' : 'ไม่พบ admFolder_'].join(' · '));
   const src = String(bstApply_); console.log(/p\.type === 'new'/.test(src) ? 'bstApply_ เรียก bnpApply_ แล้ว ✓' : '⚠️ ยังไม่ได้ใส่บรรทัด if (p && p.type === \'new\') return bnpApply_(p); ใน bstApply_');

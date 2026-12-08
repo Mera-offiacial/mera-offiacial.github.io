@@ -554,7 +554,7 @@ function bstDecide_(row) {
       result = 'ไม่ผ่าน';
       msg = '❌ การแก้ไขสินค้ายังไม่ผ่าน\n' + id + ' · ' + p.product + '\n\nเหตุผล: ' + (note || '-') + '\n\nแก้ไขแล้วส่งใหม่ได้ในหน้า Mera Seller ค่ะ';
     }
-    const sent = bstNotifyText_(bstBrandGroup_(p.brand), msg);
+    const sent = p.type === 'new' && typeof bnpNotifyBrand_ === 'function' ? bnpNotifyBrand_(p, status, note, id) : bstNotifyText_(bstBrandGroup_(p.brand), msg);
     sh.getRange(row, 8, 1, 3).setValues([[new Date(), result, sent ? 'Sent' : 'Failed']]);
   });
 }
