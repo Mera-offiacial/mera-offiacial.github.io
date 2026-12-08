@@ -10,10 +10,11 @@
  *
  * ติดตั้ง (ครั้งเดียว):
  *   1. โปรเจกต์ "Inventory + GB" → ➕ ไฟล์ Script ใหม่ ชื่อ Web_Publish → วางไฟล์นี้ → Save
- *   2. Project Settings ⚙ → Script Properties → Add: GITHUB_TOKEN = โทเค็นจาก GitHub
- *      (github.com → Settings → Developer settings → Fine-grained tokens → Generate
+ *   2. ใส่โทเค็น GitHub (github.com → Settings → Developer settings → Fine-grained tokens → Generate
  *       Repository access: Only select → Mera-offiacial/mera-offiacial.github.io · Permissions: Actions = Read and write)
- *      ห้ามวางโทเค็นในแชต / เอกสาร / โค้ด
+ *      หน้า Script Properties เพิ่มไม่ได้ (เต็ม 50 ช่อง) → วางโทเค็นใน PUB_TOKEN_PASTE ด้านล่าง → Save
+ *      → Run pubSaveToken → ลบโทเค็นออกให้เหลือ '' → Save (โทเค็นเก็บใน Script Properties แล้ว ไม่ค้างในโค้ด)
+ *      ห้ามส่งโทเค็นในแชต / เอกสาร
  *   3. เลือกฟังก์ชัน pubSetup → Run → อนุญาตสิทธิ์ (Drive + ต่อเน็ต) → ดู log
  *      pubSetup จะเปิดแชร์รูปเก่าทั้งหมดให้ 1 รอบ + ตั้ง trigger ทุก 5 นาที + สั่งอัปเดตเว็บ 1 ครั้ง
  *   ไม่ต้อง Deploy (ทำงานด้วย trigger)
@@ -24,6 +25,8 @@
  *
  * ฟังก์ชันที่ Run เองได้: pubSetup · pubShareAll (เปิดแชร์รูปทุกแถวอีกรอบ) · pubDeployNow (สั่งอัปเดตเว็บ) · pubStatus
  */
+
+var PUB_TOKEN_PASTE = '';   // ← วางโทเค็นชั่วคราว แล้ว Run pubSaveToken แล้วลบออกให้เหลือ ''
 
 var PUB = {
   SHEET_ID: '1O52VmEvmzIz1wbf4T3vXokQnnrbQNES92wP5WVBEdCY',   // Mera Inventory
@@ -36,13 +39,22 @@ var PUB = {
 };
 
 /* ---------- ติดตั้ง ---------- */
+// เก็บโทเค็นลง Script Properties (ไม่ขึ้นในหน้าตั้งค่าที่เต็มแล้วก็เก็บได้)
+function pubSaveToken() {
+  var t = String(PUB_TOKEN_PASTE || '').trim();
+  if (!t) { console.log('ยังไม่ได้วางโทเค็นใน PUB_TOKEN_PASTE · มีโทเค็นเก็บไว้แล้ว: ' + (PropertiesService.getScriptProperties().getProperty('GITHUB_TOKEN') ? 'ใช่' : 'ไม่')); return; }
+  PropertiesService.getScriptProperties().setProperty('GITHUB_TOKEN', t);
+  console.log('เก็บโทเค็นแล้ว ✓ ตอนนี้ลบโทเค็นใน PUB_TOKEN_PASTE ให้เหลือ \'\' แล้วกด Save');
+}
+
 function pubSetup() {
+  if (String(PUB_TOKEN_PASTE || '').trim()) pubSaveToken();
   ScriptApp.getProjectTriggers().forEach(function (t) {
     if (t.getHandlerFunction() === 'pubTick') ScriptApp.deleteTrigger(t);
   });
   ScriptApp.newTrigger('pubTick').timeBased().everyMinutes(5).create();
   var r = pubShareAll();
-  PropertiesService.getScriptProperties().setProperty('pub_db_count', String(pubDbCount_()));
+  pubSet_({ dbCount: pubDbCount_() });
   var d = pubDeployNow();
   console.log('ตั้ง trigger ทุก 5 นาทีแล้ว · เปิดแชร์ ' + r.shared + ' ไฟล์ · แชร์ไม่ได้ ' + r.failed + ' ไฟล์ · อัปเดตเว็บ: ' + d);
 }
@@ -52,14 +64,13 @@ function pubTick() {
   var lock = LockService.getScriptLock();
   if (!lock.tryLock(1000)) return;
   try {
-    var props = PropertiesService.getScriptProperties();
     var r = pubShareNew_();
-    var count = pubDbCount_(), before = Number(props.getProperty('pub_db_count') || 0);
+    var count = pubDbCount_(), before = Number(pubGet_().dbCount || 0);
     var dbChanged = count !== before;
-    if (dbChanged) props.setProperty('pub_db_count', String(count));
-    if (dbChanged || r.shared > 0 || props.getProperty('pub_pending') === '1') {
+    if (dbChanged) pubSet_({ dbCount: count });
+    if (dbChanged || r.shared > 0 || pubGet_().pending) {
       var res = pubDeploy_(false);
-      props.setProperty('pub_pending', res === 'ok' ? '0' : '1');   // ไม่สำเร็จ / ยังไม่ถึงเวลา → ลองรอบหน้า
+      pubSet_({ pending: res !== 'ok' });   // ไม่สำเร็จ / ยังไม่ถึงเวลา → ลองรอบหน้า
       console.log('สินค้า ' + before + ' → ' + count + ' · เปิดแชร์ใหม่ ' + r.shared + ' · อัปเดตเว็บ: ' + res);
     }
   } finally { lock.releaseLock(); }
@@ -72,7 +83,7 @@ function pubShareAll() { return pubShare_(true); }
 function pubShareNew_() { return pubShare_(false); }
 
 function pubShare_(all) {
-  var ss = SpreadsheetApp.openById(PUB.SHEET_ID), props = PropertiesService.getScriptProperties();
+  var ss = SpreadsheetApp.openById(PUB.SHEET_ID), rows = pubGet_().rows || {};
   var out = { shared: 0, already: 0, failed: 0, failedIds: [] };
   ss.getSheets().forEach(function (sh) {
     if (!PUB.FORM_TABS.test(sh.getName())) return;
@@ -81,7 +92,7 @@ function pubShare_(all) {
     var heads = sh.getRange(1, 1, 1, lc).getValues()[0];
     var cols = []; heads.forEach(function (h, i) { if (PUB.IMG_HEAD.test(String(h || ''))) cols.push(i); });
     if (!cols.length) return;
-    var key = 'pub_row_' + sh.getSheetId(), done = Number(props.getProperty(key) || 1);
+    var key = String(sh.getSheetId()), done = Number(rows[key] || 1);
     var from = all ? 2 : Math.max(2, done - 5);
     if (from > last) return;
     var vals = sh.getRange(from, 1, last - from + 1, lc).getValues();
@@ -94,8 +105,9 @@ function pubShare_(all) {
         });
       });
     });
-    props.setProperty(key, String(last + 1));
+    rows[key] = last + 1;
   });
+  pubSet_({ rows: rows });
   if (out.failed) console.warn('แชร์ไม่ได้ ' + out.failed + ' ไฟล์: ' + out.failedIds.slice(0, 20).join(', '));
   return out;
 }
@@ -108,15 +120,15 @@ function pubDriveIds_(v) {
 }
 
 function pubShareFile_(id) {
-  var props = PropertiesService.getScriptProperties(), k = 'pub_ok_' + id;
-  if (props.getProperty(k)) return 'already';
+  var cache = CacheService.getScriptCache(), k = 'pub_ok_' + id;   // จำไฟล์ที่เช็กแล้ว 6 ชม. (ไม่ใช้ Script Properties)
+  if (cache.get(k)) return 'already';
   try {
     var f = DriveApp.getFileById(id);
     var acc = f.getSharingAccess(), per = f.getSharingPermission();
     var open = (acc === DriveApp.Access.ANYONE_WITH_LINK || acc === DriveApp.Access.ANYONE) &&
       per !== DriveApp.Permission.NONE;
     if (!open) f.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
-    props.setProperty(k, '1');
+    cache.put(k, '1', 21600);
     return open ? 'already' : 'shared';
   } catch (e) {
     console.warn('แชร์ไม่ได้ ' + id + ': ' + e);
@@ -131,7 +143,7 @@ function pubDeploy_(force) {
   var props = PropertiesService.getScriptProperties();
   var token = props.getProperty('GITHUB_TOKEN');
   if (!token) { console.warn('ยังไม่ได้ใส่ GITHUB_TOKEN ใน Script Properties · ข้ามการอัปเดตเว็บ'); return 'no-token'; }
-  var lastAt = Number(props.getProperty('pub_last_deploy') || 0);
+  var lastAt = Number(pubGet_().lastDeploy || 0);
   if (!force && Date.now() - lastAt < PUB.MIN_GAP_MS) return 'wait';
   var res = UrlFetchApp.fetch('https://api.github.com/repos/' + PUB.REPO + '/actions/workflows/' + PUB.WORKFLOW + '/dispatches', {
     method: 'post', contentType: 'application/json', muteHttpExceptions: true,
@@ -139,13 +151,21 @@ function pubDeploy_(force) {
     payload: JSON.stringify({ ref: 'main' })
   });
   var code = res.getResponseCode();
-  if (code === 204) { props.setProperty('pub_last_deploy', String(Date.now())); return 'ok'; }
+  if (code === 204) { pubSet_({ lastDeploy: Date.now() }); return 'ok'; }
   console.warn('GitHub ตอบ ' + code + ': ' + res.getContentText().slice(0, 300) +
     (code === 401 || code === 403 || code === 404 ? ' → เช็กโทเค็น (หมดอายุ? สิทธิ์ Actions = Read and write? เลือก repo ถูกไหม?)' : ''));
   return 'error ' + code;
 }
 
 /* ---------- อื่น ๆ ---------- */
+// สถานะทั้งหมดเก็บใน Script Property เดียว (pub_state) ไม่ให้หน้าตั้งค่ารก
+function pubGet_() {
+  try { return JSON.parse(PropertiesService.getScriptProperties().getProperty('pub_state') || '{}'); } catch (e) { return {}; }
+}
+function pubSet_(patch) {
+  var s = pubGet_(); Object.keys(patch).forEach(function (k) { s[k] = patch[k]; });
+  PropertiesService.getScriptProperties().setProperty('pub_state', JSON.stringify(s));
+}
 function pubDbCount_() {
   var sh = SpreadsheetApp.openById(PUB.SHEET_ID).getSheetByName(PUB.DB), n = sh.getLastRow() - 1;
   if (n < 1) return 0;
@@ -153,10 +173,10 @@ function pubDbCount_() {
 }
 
 function pubStatus() {
-  var p = PropertiesService.getScriptProperties();
+  var p = PropertiesService.getScriptProperties(), st = pubGet_();
   var triggers = ScriptApp.getProjectTriggers().filter(function (t) { return t.getHandlerFunction() === 'pubTick'; }).length;
   console.log('trigger pubTick: ' + triggers + ' · GITHUB_TOKEN: ' + (p.getProperty('GITHUB_TOKEN') ? 'มี' : 'ยังไม่มี') +
-    ' · สินค้าใน Product Database: ' + p.getProperty('pub_db_count') +
-    ' · อัปเดตเว็บล่าสุด: ' + (p.getProperty('pub_last_deploy') ? new Date(Number(p.getProperty('pub_last_deploy'))) : '-') +
-    ' · ค้างอัปเดต: ' + (p.getProperty('pub_pending') === '1' ? 'ใช่' : 'ไม่'));
+    ' · สินค้าใน Product Database: ' + st.dbCount +
+    ' · อัปเดตเว็บล่าสุด: ' + (st.lastDeploy ? new Date(Number(st.lastDeploy)) : '-') +
+    ' · ค้างอัปเดต: ' + (st.pending ? 'ใช่' : 'ไม่'));
 }
