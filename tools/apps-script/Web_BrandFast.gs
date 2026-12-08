@@ -144,9 +144,13 @@ function bfWarm_(all) {
   } finally { lock.releaseLock(); }
   var seen = {}; try { seen = JSON.parse(p.getProperty('bf_seen') || '{}'); } catch (e) {}
   var since = Date.now() - BF.SEEN_DAYS * 864e5;
+  // แคมเปญเปลี่ยนไม่บ่อย → เตรียมใหม่ทุก 60 นาที (ประหยัดโควตา) · ออเดอร์ / สินค้า เตรียมทุกครั้งที่มีอะไรเปลี่ยน
+  var campDue = all || Date.now() - Number(p.getProperty('bf_camp_at') || 0) > BF.FORCE_MS;
+  var actions = Object.keys(BF.READ).filter(function (a) { return a !== 'brandCampaign' || campDue; });
+  if (campDue) p.setProperty('bf_camp_at', String(Date.now()));
   webBrandList_().filter(function (x) { return x.active && x.key && x.key.length >= 16; }).forEach(function (x) {
     if (!all && !(seen[bfHash_(x.key)] > since)) return;
-    Object.keys(BF.READ).forEach(function (a) {
+    actions.forEach(function (a) {
       if (Date.now() - started > 4.5 * 60 * 1000) return;           // กันเกิน 6 นาที
       try { bfCompute_(a, x.key, true); done++; } catch (e) { failed++; }
     });
