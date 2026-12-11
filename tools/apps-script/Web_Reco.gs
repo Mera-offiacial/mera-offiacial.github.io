@@ -208,21 +208,24 @@ function recoTags_() {
 
 function recoSetup() {
   const msg = [];
-  const has = ScriptApp.getProjectTriggers().some(t => t.getHandlerFunction() === 'recoRebuild');
-  if (!has) ScriptApp.newTrigger('recoRebuild').timeBased().everyHours(1).create();
-  msg.push((has ? '✅ มี' : '✅ สร้าง') + ' Trigger recoRebuild (ทุกชั่วโมง)');
-  try {
+  const step = (name, fn) => { try { fn(); } catch (err) { msg.push('⚠️ ' + name + ': ' + (err && err.message || err)); } };
+  step('สร้าง Trigger', () => {
+    const has = ScriptApp.getProjectTriggers().some(t => t.getHandlerFunction() === 'recoRebuild');
+    if (!has) ScriptApp.newTrigger('recoRebuild').timeBased().everyHours(1).create();
+    msg.push((has ? '✅ มี' : '✅ สร้าง') + ' Trigger recoRebuild (ทุกชั่วโมง)');
+  });
+  step('เพิ่มคอลัมน์ป้ายใน Product Details (ชีต Mera Admin) — บัญชีที่กด Run ต้องมีสิทธิ์แก้ไขชีตนี้', () => {
     const t = admSheet_().getSheetByName((typeof ADM !== 'undefined' && ADM.INFO_TAB) || 'Product Details');
-    let heads = webHeads_(t);
+    const heads = webHeads_(t);
     const add = RECO.TAG_COLS.filter(h => heads.indexOf(h) < 0);
     if (add.length) { const rg = t.getRange(1, heads.length + 1, 1, add.length); rg.setValues([add]); rg.setFontWeight('bold'); }
     msg.push('✅ คอลัมน์ป้ายใน Product Details: ' + RECO.TAG_COLS.join(', ') + (add.length ? ' (เพิ่มใหม่ ' + add.join(', ') + ')' : ''));
-  } catch (err) { msg.push('⚠️ เพิ่มคอลัมน์ใน Product Details ไม่ได้: ' + err); }
-  const n = recoRebuild();
-  msg.push('✅ คำนวณรอบแรกแล้ว: ลูกค้าที่มีข้อมูล ' + n + ' คน');
-  let hooked = false;
-  try { hooked = !!(typeof webRoute_ === 'function' && (webRoute_.__reco || webRoute_({ action: 'recoPublic' }).v)); } catch (e) { hooked = false; }
-  msg.push(hooked ? '✅ เชื่อมกับหน้าเว็บแล้ว (reco / recoPublic)' : '⚠️ ยังเชื่อมกับ Web_Order.gs ไม่ได้ · ลากไฟล์ Web_Reco ให้อยู่ใต้ Web_Order.gs แล้ว Run อีกครั้ง');
+  });
+  step('คำนวณรอบแรก', () => { const n = recoRebuild(); msg.push('✅ คำนวณรอบแรกแล้ว: ลูกค้าที่มีข้อมูล ' + n + ' คน'); });
+  step('เชื่อมกับหน้าเว็บ', () => {
+    const hooked = typeof webRoute_ === 'function' && (webRoute_.__reco || (webRoute_({ action: 'recoPublic' }) || {}).v);
+    msg.push(hooked ? '✅ เชื่อมกับหน้าเว็บแล้ว (reco / recoPublic)' : '⚠️ ยังเชื่อมกับ Web_Order.gs ไม่ได้ · ลากไฟล์ Web_Reco ให้อยู่ใต้ Web_Order.gs แล้ว Run อีกครั้ง');
+  });
   msg.push('', 'ขั้นสุดท้าย: Deploy → Manage deployments → Edit → Version: New version → Deploy');
   console.log(msg.join('\n'));
   try { SpreadsheetApp.getUi().alert(msg.join('\n')); } catch (e) { /* รันจาก editor */ }
