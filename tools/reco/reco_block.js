@@ -135,7 +135,7 @@ function splitSize(text) {
 const IC_LINEG = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect width="24" height="24" rx="6" fill="#06C755"/><path d="M12 5.6c-4 0-7.1 2.5-7.1 5.6 0 2.8 2.5 5.1 5.8 5.5l-.5 2.1 2.8-2c3.4-.3 6-2.7 6-5.6 0-3.1-3.1-5.6-7-5.6z" fill="#fff"/></svg>';
 function sizeFoot(p) {
   const info = pdata(p), m = splitSize(cleanTxt(info.size || '')).model;
-  return sizeImgBtn(p) + (m.length ? '<div class="sznote"><b>' + L('นางแบบ', 'Model') + '</b><br>' + m.map(esc).join('<br>') + '</div>' : '') + askSizeLink(p);
+  return (m.length ? '<div class="sznote"><b>' + L('นางแบบ', 'Model') + '</b><br>' + m.map(esc).join('<br>') + '</div>' : '') + askSizeLink(p);
 }
 function askSizeHref(p) {
   const b = brandById(p.brand);
