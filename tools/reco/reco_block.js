@@ -58,9 +58,11 @@ function ptags(p) {
   return v;
 }
 const hasTag = (p, t) => ptags(p).all.indexOf(t) >= 0;
-// สินค้า Plus size: ทีมตั้งในคอลัมน์ Size Group (Product Details) ได้ก่อน · ไม่ได้ตั้ง = ดูจากแบรนด์ (Sonthaya, Chertada) หรือคำว่า plus size
+// สินค้า Plus size: แบรนด์ Plus size ทั้งแบรนด์ (ยืนยันแล้ว 11 ธ.ค. 2026: Sonthaya, Chertada) = ทุกสินค้า
+// แบรนด์อื่น: ทีมตั้งในคอลัมน์ Size Group (Product Details) = Plus size / ไซซ์ทั่วไป · ไม่ได้ตั้ง = ดูคำว่า plus size
 const PLUS_BRANDS = /sonthaya|chertada|plus\s*size/i;
 function isPlus(p) {
+  if (PLUS_BRANDS.test(brandById(p.brand).name + ' ' + p.key)) return true;
   const f = ((RECO.pub && RECO.pub.tags && RECO.pub.tags[p.key]) || {}).fit || [];
   if (f.some(x => /plus/i.test(x))) return true;
   if (f.some(x => /ทั่วไป|petite|ตัวเล็ก|regular/i.test(x))) return false;
