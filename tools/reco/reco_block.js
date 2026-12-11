@@ -135,7 +135,7 @@ function splitSize(text) {
 const IC_LINEG = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect width="24" height="24" rx="6" fill="#06C755"/><path d="M12 5.6c-4 0-7.1 2.5-7.1 5.6 0 2.8 2.5 5.1 5.8 5.5l-.5 2.1 2.8-2c3.4-.3 6-2.7 6-5.6 0-3.1-3.1-5.6-7-5.6z" fill="#fff"/></svg>';
 function sizeFoot(p) {
   const info = pdata(p), m = splitSize(cleanTxt(info.size || '')).model;
-  return (m.length ? '<div class="sznote"><b>' + L('นางแบบ', 'Model') + '</b><br>' + m.map(esc).join('<br>') + '</div>' : '') + askSizeLink(p);
+  return sizeImgBtn(p) + (m.length ? '<div class="sznote"><b>' + L('นางแบบ', 'Model') + '</b><br>' + m.map(esc).join('<br>') + '</div>' : '') + askSizeLink(p);
 }
 function askSizeHref(p) {
   const b = brandById(p.brand);
@@ -145,6 +145,31 @@ const askSizeLink = p => '<a class="asksz" href="' + esc(askSizeHref(p)) + '" ta
 
 // สินค้ามีตำหนิ (เช่น ตะกร้า DEFECT) → ไม่โชว์ป้าย "ไม่มีตำหนิ"
 const isDefect = p => { const i = pdata(p); return /defect|ตำหนิ/i.test([p.name, i.note, i.size, i.source].join(' ')); };
+
+/* ---------- สินค้าหมด = เก็บออกจากรายการ (ยังเปิดจากลิงก์ตรง / รายการโปรดได้) ---------- */
+const shown = p => totalStock(p) > 0 || COMING.has(p.id) || !!DEALS[p.id];
+
+/* ---------- ตารางไซซ์ที่แบรนด์ใส่ไว้ในรูป ----------
+ * SIZE_TEXT: ตารางที่ทีมพิมพ์ตามรูปของแบรนด์ (ใช้เมื่อแบรนด์ไม่ได้กรอกเป็นตัวอักษร) · ย้ายไปกรอกในคอลัมน์ Size Chart ของ Product Details ได้
+ * SIZE_IMG: รูปที่เป็นตารางไซซ์ (ลำดับรูป เริ่ม 1) · ทีมตั้งได้ในคอลัมน์ Size Chart Image ของ Product Details */
+const SIZE_TEXT = [
+  [/ere\.?rouge/i, /benjy/i, 'L - อก 46" ยาว 24" ยาวแขน 7.9"\nXL - อก 50" ยาว 26" ยาวแขน 9.4"'],
+];
+const SIZE_IMG = [[/ere\.?rouge/i, /benjy/i, 8]];
+const pickBy = (arr, p) => { const b = brandById(p.brand).name + ' ' + p.key; const x = arr.find(r => r[0].test(b) && r[1].test(p.name)); return x ? x[2] : null; };
+function sizeImgOf(p) {
+  const t = (RECO.pub && RECO.pub.tags && RECO.pub.tags[p.key]) || {};
+  const n = parseInt(t.szimg, 10) || pickBy(SIZE_IMG, p) || 0;
+  return n > 0 ? n : 0;
+}
+// ข้อความไซซ์สำรอง: ทีมพิมพ์ตามรูป → หรือบรรทัดสัดส่วนในคำบรรยายสินค้า (เช่น "Size : อก 40-52 ความยาว 11")
+function sizeTextFallback(p, info) {
+  const t = pickBy(SIZE_TEXT, p); if (t) return t;
+  const d = cleanTxt([info.description, info.detail].filter(Boolean).join('\n'));
+  const ls = d.split('\n').filter(l => /(อก|เอว|สะโพก|chest|bust|waist)\s*:?\s*\d/i.test(l) && !/นางแบบ|model/i.test(l));
+  return ls.join('\n');
+}
+const sizeImgBtn = p => { const n = sizeImgOf(p); return n ? '<button class="link2" data-a="szimg" data-id="' + esc(p.id) + '" data-v="' + n + '">' + L('ดูตารางไซซ์ในรูปของแบรนด์ (รูปที่ ' + n + ')', 'See the brand\'s size chart photo (#' + n + ')') + '</button><br>' : ''; };
 
 /* ---------- คะแนนความชอบ ---------- */
 const recoCat = p => (p.cat === 'สูท' || /ว่ายน้ำ|swim/i.test(p.name)) ? 'เสื้อ' : p.cat;
@@ -231,7 +256,7 @@ const recoPersonal = () => { const A2 = recoAff(); return A2.n > 0 || !!A2.prefs
 // เรียง: มีของก่อน → คะแนนมากก่อน → ลำดับเดิม · แบรนด์เดียวกันติดกันไม่เกิน 2 · ช่องที่ 5,10,… ให้แบรนด์ที่ลูกค้ายังไม่เคยดู
 function recoRank(list) {
   const A2 = recoAff();
-  const sc = list.map((p, i) => ({ p, i, s: recoScore(p, A2), out: totalStock(p) ? 0 : 1 }))
+  const sc = list.filter(shown).map((p, i) => ({ p, i, s: recoScore(p, A2), out: totalStock(p) ? 0 : 1 }))
     .sort((a, b) => a.out - b.out || b.s - a.s || a.i - b.i);
   const inS = sc.filter(x => !x.out), outS = sc.filter(x => x.out), res = [];
   const explore = recoPersonal();
@@ -269,7 +294,7 @@ function loadReco() {
     '.otagrow{display:flex;gap:6px;flex-wrap:wrap;align-items:center}.otl{font-size:12px;color:var(--mut);margin-right:-2px}' +
     '.otag{border:1px solid #d9cbc5;background:#fff;color:var(--ink2,#3b2f2c);font-size:12px;padding:5px 11px;border-radius:999px;white-space:nowrap;cursor:pointer}.otag.on{background:var(--wine,#841132);border-color:var(--wine,#841132);color:#fff}' +
     '.otagbar{display:flex;gap:8px;padding:10px 16px 0;overflow-x:auto;scrollbar-width:none}' +
-    '.asksz{display:inline-flex;align-items:center;gap:6px;margin-top:10px;font-size:13px;font-weight:600;color:#06C755;text-decoration:none}.asksz svg{width:18px;height:18px}';
+    '.link2[data-a=szimg]{margin-top:8px}.asksz{display:inline-flex;align-items:center;gap:6px;margin-top:10px;font-size:13px;font-weight:600;color:#06C755;text-decoration:none}.asksz svg{width:18px;height:18px}';
   const st = document.createElement('style'); st.textContent = css; document.head.appendChild(st);
 })();
 

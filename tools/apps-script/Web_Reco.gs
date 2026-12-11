@@ -13,7 +13,7 @@
  *  - reco        (LINE)    ส่งข้อมูลความชอบของลูกค้าคนนี้ให้หน้าเว็บ ใช้เรียงสินค้า
  *                          prefs = หมวด/งบ/ไซซ์ ที่ตอบใน LINE OA (แท็บ Members)
  *                          items = สินค้าที่เคยดู/กดซื้อ/จอง/ซื้อ/ตอบดีลใน LINE พร้อมแต้ม (ค่าลบ = ไม่ชอบ)
- *  - recoPublic  (สาธารณะ) สินค้ายอดนิยม (ไม่นับบัญชีทีมงาน) + ป้ายสไตล์/ทรง/โอกาสใช้งานจากแท็บ Product Details
+ *  - recoPublic  (สาธารณะ) สินค้ายอดนิยม (ไม่นับบัญชีทีมงาน) + ป้ายสไตล์/ทรง/โอกาสใช้งาน + รูปตารางไซซ์ (Size Chart Image = ลำดับรูป) จากแท็บ Product Details
  *  หน้าเว็บเป็นคนคิดคะแนนและเรียงเอง (ข้อมูลสินค้าอยู่ที่หน้าเว็บแล้ว) ไฟล์นี้แค่สรุปพฤติกรรม
  *
  * อ่านข้อมูลจาก (อ่านอย่างเดียว ไม่แก้ชีตลูกค้า)
@@ -46,7 +46,7 @@ const RECO = {
   POPULAR_DAYS: 60,     // สินค้ายอดนิยม = 60 วันล่าสุด
   MAX_ITEMS: 60,        // ส่งให้หน้าเว็บสูงสุดกี่รายการต่อคน
   CACHE_TTL: 21600,     // 6 ชม. (Trigger ทำใหม่ทุกชั่วโมง)
-  TAG_COLS: ['Occasion', 'Style', 'Size Group'],
+  TAG_COLS: ['Occasion', 'Style', 'Size Group', 'Size Chart Image'],
 };
 
 function webRecoRoute_(b) {
@@ -187,8 +187,9 @@ function recoTags_() {
       if (!brand || !name) return;
       const split = v => String(v || '').split(/\s*[,\n]\s*/).map(s => s.trim()).filter(s => s && !/^[-–—]$/.test(s));
       const noteOcc = (String(r['Note'] || '').match(/^โอกาสใช้งาน:\s*(.+)$/m) || [])[1];
-      const x = { occ: split(r['Occasion']).concat(split(noteOcc)), style: split(r['Style']), fit: split(r['Size Group']) };
+      const x = { occ: split(r['Occasion']).concat(split(noteOcc)), style: split(r['Style']), fit: split(r['Size Group']), szimg: split(r['Size Chart Image']).slice(0, 1) };
       Object.keys(x).forEach(k => { x[k] = x[k].filter((v, i, a) => a.indexOf(v) === i); if (!x[k].length) delete x[k]; });
+      if (x.szimg) x.szimg = parseInt(x.szimg[0], 10) || undefined; if (!x.szimg) delete x.szimg;
       if (Object.keys(x).length) out[recoKey_(brand, name)] = x;
     });
   } catch (err) { console.warn('reco: อ่าน Product Details ไม่ได้', err); }

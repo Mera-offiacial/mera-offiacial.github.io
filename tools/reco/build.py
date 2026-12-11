@@ -22,7 +22,7 @@ rep("\n(function boot() {", "\n" + block + "\n(function boot() {")
 # 2) เรียงสินค้า: มีข้อมูลความชอบ → recoRank · ไม่มี → แบบเดิม
 rep("const rankList = list => list.map((p, i) => ({ p, i, n: newAt(p), out: totalStock(p) ? 0 : 1 }))\n  .sort((a, b) => a.out - b.out || b.n - a.n || a.i - b.i).map(x => x.p);",
     "const rankBase = list => list.map((p, i) => ({ p, i, n: newAt(p), out: totalStock(p) ? 0 : 1 }))\n  .sort((a, b) => a.out - b.out || b.n - a.n || a.i - b.i).map(x => x.p);\n"
-    "const rankList = list => (typeof recoActive === 'function' && recoActive()) ? recoRank(list) : rankBase(list);")
+    "const rankList = list => (typeof recoActive === 'function' && recoActive()) ? recoRank(list) : rankBase(list.filter(shown));")
 
 # 3) หน้าแรก: กรองตามป้าย + แถบป้าย + คำอธิบายการเรียง
 rep("const list = rankList(PRODUCTS.filter(p => S.cat === 'all' || p.cat === S.cat));",
@@ -47,9 +47,9 @@ rep("  if (info.note) h += '<div class=\"sznote\">' + esc(info.note).replace(/\\
 
 # 7) ตารางไซซ์: ใช้ข้อความที่ทำความสะอาดแล้ว + ปุ่มถามไซซ์ทาง LINE
 rep("if (info.size) return String(info.size).split(/\\n+/).map(s => s.trim()).filter(Boolean);",
-    "if (info.size) { const c = splitSize(cleanTxt(info.size)).lines; if (c.length) return c; }")
+    "if (info.size) { const c = splitSize(cleanTxt(info.size)).lines; if (c.length) return c; }\n  { const f = sizeTextFallback(p, info); if (f) return splitSize(f).lines; }")
 rep("if (!lines.length) return '<span class=\"muted\">' + L('สอบถามไซซ์ทาง LINE ได้เลย', 'Ask us about sizing on LINE') + '</span>';",
-    "if (!lines.length) return '<span class=\"muted\">' + L('แบรนด์ยังไม่ได้ส่งตารางไซซ์ของสินค้านี้', 'No size chart from the brand yet') + '</span><br>' + sizeFoot(p);")
+    "if (!lines.length) return '<span class=\"muted\">' + L('ยังไม่มีตารางไซซ์แบบตัวอักษรของสินค้านี้', 'No written size chart yet') + '</span><br>' + sizeFoot(p);")
 rep("  if (!T) return '<ul>' + lines.map(t => '<li>' + esc(t) + '</li>').join('') + '</ul>';",
     "  if (!T) return '<ul>' + lines.map(t => '<li>' + esc(t) + '</li>').join('') + '</ul>' + sizeFoot(p);")
 rep("  if (!inSheet) h += '<button class=\"link2\" data-a=\"sizeSheet\" data-id=\"' + esc(p.id) + '\">' + L('ดูแบบเต็มจอ', 'Full screen') + '</button>';\n  return h + '</div>';",
@@ -66,9 +66,16 @@ rep("alt=\"\"></button>' + verifyBtn();\n  let h = gallery(r.gal.length",
     "alt=\"\"></button>' + (isDefect(p) ? '' : verifyBtn());\n  let h = gallery(r.gal.length")
 rep("+ '</span>' + cardTags(p) +", "+ '</span>' + cardTags(p) + demoBadge(p) +")
 
+# 7d) สินค้าหมดเก็บออก: หน้าแบรนด์ + ค้นหา + จำนวนสินค้าบนหน้าแรก · ปุ่มดูรูปตารางไซซ์
+rep("const bc = S.bcat, list = ps.filter(p => bc === 'all' || p.cat === bc);", "const bc = S.bcat, list = ps.filter(p => (bc === 'all' || p.cat === bc) && shown(p));")
+rep("const res = q ? PRODUCTS.filter(p => [p.name,", "const res = q ? PRODUCTS.filter(shown).filter(p => [p.name,")
+rep("L(PRODUCTS.length + ' สินค้า · ' + BRANDS.length + ' แบรนด์', PRODUCTS.length + ' products · ' + BRANDS.length + ' brands')",
+    "L(PRODUCTS.filter(shown).length + ' สินค้า · ' + BRANDS.length + ' แบรนด์', PRODUCTS.filter(shown).length + ' products · ' + BRANDS.length + ' brands')")
+
 # 8) ปุ่ม: ป้าย / หัวใจ / ตะกร้า เก็บความชอบในเครื่อง
 rep("    case 'cat': S.cat = v; return render();",
     "    case 'cat': S.cat = v; return render();\n"
+    "    case 'szimg': { const p = PRODUCTS.find(x => x.id === id); if (!p) return; const keep = S.sel[id]; S.sel[id] = {}; const base = resolve(p, false).gal; S.sel[id] = keep; const cur = resolve(p, false).gal; let ix = cur.indexOf(base[+v - 1]); if (ix < 0) ix = +v - 1; S.sheet = null; renderOverlay(); const tr = document.querySelector('.pgal .gtrack'); if (tr) tr.scrollTo({ left: ix * tr.clientWidth, behavior: 'smooth' }); window.scrollTo({ top: 0, behavior: 'smooth' }); return; }\n"
     "    case 'otag': { if (S.tag === v && S.view === 'home') { S.tag = ''; return render(); } S.tag = v; tasteTag(v); if (S.view !== 'home') { S.stack = []; S.view = 'home'; S.params = {}; } render(); return scrollToId('z-shop'); }")
 rep("case 'wish': toggleWish(id); return render();", "case 'wish': toggleWish(id); if (WISH[id] != null) tasteAdd(id, 2); return render();")
 rep("      track('buy', Object.assign(pinfo(p.id), { detail: [r.color, r.size, r.row[2], 'x' + r.qty].filter(Boolean).join(' / ') }));",
