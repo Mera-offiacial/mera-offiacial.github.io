@@ -162,7 +162,7 @@ function recoAff() {
     (pr.bought || []).forEach(x => { const p = recoFind(x[0], x[1]); if (p) A2.bought[p.id] = 1; });
     const pf = pr.prefs || {};
     if ((pf.categories || []).length || pf.budget || pf.size) A2.prefs = pf;
-    (pf.categories || []).forEach(c => { const k = normCat(c); A2.cat[k] = (A2.cat[k] || 0) + 5; });
+    A2.prefCats = (pf.categories || []).map(normCat);
   }
   const tp = TASTE.p || {}; Object.keys(tp).forEach(id => hit(PRODUCTS.find(p => p.id === id), recoDecay(tp[id][0], tp[id][1])));
   const tg = TASTE.g || {}; Object.keys(tg).forEach(t => { A2.tag[t] = (A2.tag[t] || 0) + recoDecay(tg[t][0], tg[t][1]); A2.n++; });
@@ -189,12 +189,14 @@ function budgetFit(p, band) {
   const pr = prRange(p); if (!pr) return 0;
   const cm = campCard(p), price = cm ? cm.price : pr.min;
   if (price >= b[0] && price <= b[1]) return 3;
-  if (price < b[0]) return 1;
+  if (price < b[0]) return 2;
   return -clampN((price - b[1]) / Math.max(b[1], 300) * 6, 1, 4);
 }
 function recoScore(p, A2) {
   let s = 0;
-  s += clampN(A2.cat[recoCat(p)], -6, 10) * 0.5;
+  s += clampN(A2.cat[recoCat(p)], -6, 10) * 0.4;
+  // หมวดที่ลูกค้าตอบใน LINE = ความตั้งใจชัด: ตรง +5 · ไม่ตรง −2
+  if (A2.prefCats && A2.prefCats.length) s += A2.prefCats.indexOf(recoCat(p)) >= 0 ? 5 : -2;
   s += clampN(A2.brand[p.brand], -8, 12) * 0.6;
   s += clampN(A2.prod[p.id], -10, 6) * 0.4;
   s += clampN(ptags(p).all.reduce((n, t) => n + (A2.tag[t] || 0), 0), -4, 6) * 0.5;
@@ -202,6 +204,7 @@ function recoScore(p, A2) {
   if (A2.pop[p.id] != null) s += 2.5 * A2.pop[p.id];
   if (newAt(p)) s += 3;
   if (A2.bought[p.id]) s -= 6;
+  if (isDefect(p)) s -= 4;   // สินค้ามีตำหนิ ไม่ขึ้นนำ
   return s;
 }
 const recoActive = () => { const A2 = recoAff(); return A2.n > 0 || !!A2.prefs || Object.keys(A2.pop).length > 0; };
@@ -250,3 +253,64 @@ function loadReco() {
     '.asksz{display:inline-flex;align-items:center;gap:6px;margin-top:10px;font-size:13px;font-weight:600;color:#06C755;text-decoration:none}.asksz svg{width:18px;height:18px}';
   const st = document.createElement('style'); st.textContent = css; document.head.appendChild(st);
 })();
+
+/* ---------- โหมดจำลองลูกค้า (เปิดด้วย ?demo=1) · ใช้ทดลอง/นำเสนอ ไม่บันทึกอะไรลงหลังบ้าน ---------- */
+RECO.demo = /[?&]demo=1/.test(location.search);
+function recoWhy(p) {
+  const A2 = recoAff(), w = [];
+  if ((A2.prefCats || []).indexOf(recoCat(p)) >= 0 || (A2.cat[recoCat(p)] || 0) > 0.5) w.push(L('หมวดที่ชอบ', 'liked category'));
+  if ((A2.brand[p.brand] || 0) > 0.5) w.push(L('แบรนด์ที่เคยดู', 'viewed brand'));
+  if ((A2.brand[p.brand] || 0) < -0.5) w.push(L('แบรนด์ที่ไม่ชอบ', 'disliked brand'));
+  if (A2.prefs) { const s = sizeFit(p, A2.prefs.size), b = budgetFit(p, A2.prefs.budget);
+    if (s > 0) w.push(L('มีไซซ์', 'has size')); if (s < 0) w.push(L('ไม่มีไซซ์', 'no size'));
+    if (b >= 3) w.push(L('ในงบ', 'in budget')); if (b < 0) w.push(L('เกินงบ', 'over budget')); }
+  if (A2.pop[p.id] != null) w.push(L('ยอดนิยม', 'popular'));
+  if (newAt(p)) w.push(L('ของใหม่', 'new'));
+  if (A2.bought[p.id]) w.push(L('ซื้อแล้ว', 'bought'));
+  if (isDefect(p)) w.push(L('มีตำหนิ', 'defect'));
+  return w;
+}
+const demoBadge = p => RECO.demo && recoActive() ? '<span class="rdwhy"><b>' + recoScore(p, recoAff()).toFixed(1) + '</b> ' + esc(recoWhy(p).join(' · ')) + '</span>' : '';
+const DEMO_PRESETS = [
+  ['ชอบเสื้อ+กระโปรง · งบ <300 · M', { categories: ['เสื้อ', 'กระโปรง'], budget: '<300', size: 'M' }],
+  ['สาวทำงาน · Plus size · งบ 701+', { categories: ['เสื้อ'], budget: '701+', size: '2XL+' }],
+  ['สายกระเป๋า · งบ 300-500', { categories: ['กระเป๋า'], budget: '300-500', size: '' }],
+];
+function demoSet(prefs) {
+  if (!RECO.demoBackup) RECO.demoBackup = { prof: RECO.prof, taste: TASTE };
+  TASTE = {};
+  RECO.prof = prefs ? { prefs, items: [], bought: [] } : null;
+  RECO.demoPrefs = prefs || null; RECO.ver++; render(); demoPanel();
+}
+function demoPanel() {
+  if (!RECO.demo) return;
+  let el = document.getElementById('rdemo');
+  if (!el) { el = document.createElement('div'); el.id = 'rdemo'; document.body.appendChild(el);
+    el.addEventListener('click', e => { const b = e.target.closest('[data-rd]'); if (!b) return; e.preventDefault(); e.stopPropagation();
+      const k = b.getAttribute('data-rd'), v = b.getAttribute('data-v'), cur = Object.assign({ categories: [], budget: '', size: '' }, RECO.demoPrefs || {});
+      if (k === 'open') { el.classList.toggle('open'); return; }
+      if (k === 'preset') return demoSet(Object.assign({}, DEMO_PRESETS[+v][1]));
+      if (k === 'clear') { const bk = RECO.demoBackup; RECO.prof = bk ? bk.prof : null; TASTE = bk ? bk.taste : {}; RECO.demoBackup = null; RECO.demoPrefs = null; RECO.ver++; render(); return demoPanel(); }
+      if (k === 'cat') { const i = cur.categories.indexOf(v); if (i >= 0) cur.categories.splice(i, 1); else cur.categories.push(v); }
+      if (k === 'budget') cur.budget = cur.budget === v ? '' : v;
+      if (k === 'size') cur.size = cur.size === v ? '' : v;
+      demoSet(cur); }, true); }
+  const P = RECO.demoPrefs || { categories: [], budget: '', size: '' }, open = el.classList.contains('open');
+  const chip = (k, v, on, lbl) => '<button data-rd="' + k + '" data-v="' + esc(v) + '" class="' + (on ? 'on' : '') + '">' + esc(lbl || v) + '</button>';
+  el.innerHTML = '<button class="rdtog" data-rd="open">🧪 ' + L('จำลองลูกค้า', 'Simulate customer') + (RECO.demoPrefs ? ' ✓' : '') + '</button>' +
+    '<div class="rdbody"><b>' + L('ลูกค้าตัวอย่าง', 'Presets') + '</b><div class="rdrow">' + DEMO_PRESETS.map((x, i) => chip('preset', i, false, x[0])).join('') + '</div>' +
+    '<b>' + L('หมวดที่ตอบใน LINE', 'Categories') + '</b><div class="rdrow">' + ['เสื้อ', 'กระโปรง', 'กางเกง', 'กระเป๋า', 'รองเท้า', 'เครื่องประดับ'].map(c => chip('cat', c, P.categories.indexOf(c) >= 0)).join('') + '</div>' +
+    '<b>' + L('งบ', 'Budget') + '</b><div class="rdrow">' + ['<300', '300-500', '501-700', '701+'].map(c => chip('budget', c, P.budget === c)).join('') + '</div>' +
+    '<b>' + L('ไซซ์', 'Size') + '</b><div class="rdrow">' + ['XS', 'S', 'M', 'L', 'XL', '2XL+'].map(c => chip('size', c, P.size === c)).join('') + '</div>' +
+    '<div class="rdrow">' + chip('clear', '', false, L('ล้าง / กลับเป็นปกติ', 'Reset')) + '</div>' +
+    '<small>' + L('ตัวเลขบนการ์ด = คะแนน · กดดูสินค้าได้ ระบบนับเป็นความชอบด้วย', 'Card number = score') + '</small></div>';
+}
+if (RECO.demo) {
+  const css = '#rdemo{position:fixed;left:50%;transform:translateX(-50%);bottom:76px;z-index:60;width:min(500px,94vw)}' +
+    '#rdemo .rdtog{display:block;margin:0 auto;background:#1f1a1b;color:#fff;border:0;border-radius:999px;padding:9px 16px;font-size:13px;box-shadow:0 4px 14px rgba(0,0,0,.25)}' +
+    '#rdemo .rdbody{display:none;margin-top:8px;background:#fff;border-radius:16px;padding:12px 14px;box-shadow:0 8px 30px rgba(0,0,0,.25);font-size:13px;max-height:60vh;overflow:auto}#rdemo.open .rdbody{display:block}' +
+    '#rdemo .rdrow{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 10px}#rdemo .rdrow button{border:1px solid #d9cbc5;background:#fff;border-radius:999px;padding:5px 10px;font-size:12px}#rdemo .rdrow button.on{background:#841132;color:#fff;border-color:#841132}' +
+    '.rdwhy{display:block;margin-top:5px;font-size:10px;line-height:1.35;color:#841132}.rdwhy b{background:#841132;color:#fff;border-radius:6px;padding:1px 5px;margin-right:3px}';
+  const st = document.createElement('style'); st.textContent = css; document.head.appendChild(st);
+  setTimeout(demoPanel, 300);
+}

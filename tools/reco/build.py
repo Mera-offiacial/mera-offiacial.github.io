@@ -59,6 +59,13 @@ rep("  if (!inSheet) h += '<button class=\"link2\" data-a=\"sizeSheet\" data-id=
 rep("TRUST().map(t => '<span class=\"pill off\" style=\"gap:4px\">' + IC.ok + esc(t) + '</span>').join('')",
     "TRUST().filter(t => !(isDefect(p) && /ตำหนิ|defect/i.test(t))).map(t => '<span class=\"pill off\" style=\"gap:4px\">' + IC.ok + esc(t) + '</span>').join('')")
 
+# 7c) ป้าย Mera Verified ไม่ขึ้นกับสินค้ามีตำหนิ (การ์ด + หน้าสินค้า) · โหมดจำลอง: คะแนนบนการ์ด
+rep("loading=\"lazy\" decoding=\"async\" style=\"object-fit:' + (p.fit || 'cover') + '\">' + verifyBtn() + tag",
+    "loading=\"lazy\" decoding=\"async\" style=\"object-fit:' + (p.fit || 'cover') + '\">' + (isDefect(p) ? '' : verifyBtn()) + tag")
+rep("alt=\"\"></button>' + verifyBtn();\n  let h = gallery(r.gal.length",
+    "alt=\"\"></button>' + (isDefect(p) ? '' : verifyBtn());\n  let h = gallery(r.gal.length")
+rep("+ '</span>' + cardTags(p) +", "+ '</span>' + cardTags(p) + demoBadge(p) +")
+
 # 8) ปุ่ม: ป้าย / หัวใจ / ตะกร้า เก็บความชอบในเครื่อง
 rep("    case 'cat': S.cat = v; return render();",
     "    case 'cat': S.cat = v; return render();\n"
