@@ -438,7 +438,7 @@ const LIFF_ID = '2011928469-icqhLzdN';
 - ป้ายแท็ก: การ์ด (ไม่เกิน 2) · หน้าสินค้า (กดแล้วกรอง) · แถบป้ายเหนือสินค้าทั้งหมด (`S.tag`)
 - ซ่อน: พัสดุ / ที่มาสินค้า / ลิงก์ช่องทางอื่น / ราคาและ @LINE ที่แบรนด์พิมพ์เอง / แฮชแท็ก · คง "มีตำหนิ" · ป้าย "ไม่มีตำหนิ" ไม่ขึ้นกับสินค้ามีตำหนิ
 - ไซซ์: กล่องสัดส่วนนางแบบ + ปุ่มถามไซซ์ทาง LINE
-- หลังบ้าน `tools/apps-script/Web_Reco.gs` (actions `reco`, `recoPublic`) · ติดตั้ง: เพิ่ม `const rec = webRecoRoute_(b); if (rec) return rec;` ใน webRoute_ ของ Web_Order.gs · Run recoSetup · Deploy New version
+- หลังบ้าน `tools/apps-script/Web_Reco.gs` (actions `reco`, `recoPublic`) · ติดตั้ง: วางเป็นไฟล์ใหม่ (ต่อเข้ากับ webRoute_ เอง ไม่ต้องแก้ Web_Order.gs) · Run recoSetup · Deploy New version
 - (11 ธ.ค. รอบ 2) ป้าย Mera Verified ไม่ขึ้นกับสินค้ามีตำหนิ (การ์ด + หน้าสินค้า) · สินค้ามีตำหนิ −4 คะแนน · หมวดที่ตอบใน LINE ตรง +5 / ไม่ตรง −2 · โหมดจำลองลูกค้า `?demo=1` (แผงเลือกหมวด/งบ/ไซซ์ + คะแนนและเหตุผลบนการ์ด ไม่บันทึกอะไร)
 - (11 ธ.ค. รอบ 3) แยก Plus size: สินค้า Plus size (Size Group = Plus size ใน Product Details · ไม่ได้ตั้ง = แบรนด์ Sonthaya/Chertada หรือคำว่า plus size) · ลูกค้าไซซ์ 2XL+ ดันขึ้น +4 · XL +1 · XS–L ดันลง −6 (ยังเห็นได้) ยกเว้นลูกค้าเคยดู/ซื้อ Plus size · ตั้ง Size Group = ไซซ์ทั่วไป เพื่อบอกว่าไม่ใช่ Plus size · โหมดจำลองไม่โชว์ตัวเลขคะแนน (เหลือเหตุผล)
 - (11 ธ.ค. รอบ 4) ยืนยันแล้ว: ทุกสินค้าของ Sonthaya และ Chertada = Plus size (ตั้งที่แบรนด์ ไม่ต้องกรอกรายสินค้า)

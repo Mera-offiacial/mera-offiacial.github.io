@@ -1,10 +1,9 @@
 /**
  * Mera — เรียงสินค้าตามความชอบของลูกค้า (Reco) + ป้ายแท็กสินค้า
  * ------------------------------------------------------------
- * วางเป็นไฟล์ใหม่ในโปรเจกต์ Apps Script "Inventory + GB" (โปรเจกต์เดียวกับ Web_Order.gs)
- * แก้ไฟล์เดิมแค่ 1 บรรทัด: ในฟังก์ชัน webRoute_(b) ของ Web_Order.gs ใส่บรรทัดนี้ต่อจากบรรทัด Web_Dash
- *
- *     const rec = webRecoRoute_(b); if (rec) return rec;   // Web_Reco.gs
+ * วางเป็นไฟล์ใหม่ในโปรเจกต์ Apps Script "Inventory + GB" (โปรเจกต์เดียวกับ Web_Order.gs) · ไม่ต้องแก้ไฟล์อื่น
+ * ไฟล์นี้ต่อตัวเองเข้ากับ webRoute_ ของ Web_Order.gs ให้อัตโนมัติ (ต้องอยู่ใต้ Web_Order.gs ในรายการไฟล์ · ไฟล์ใหม่อยู่ล่างสุดอยู่แล้ว)
+ * ถ้าเคยเพิ่มบรรทัด webRecoRoute_ ใน Web_Order.gs เองแล้วก็ไม่เป็นไร ทำงานเหมือนกัน
  *
  * ครั้งแรก: เลือกฟังก์ชัน recoSetup แล้วกด Run (สร้าง Trigger คำนวณทุกชั่วโมง + เพิ่มคอลัมน์ป้ายใน Product Details)
  * แล้ว Deploy → Manage deployments → Edit → New version (ห้ามกด New deployment)
@@ -48,6 +47,15 @@ const RECO = {
   CACHE_TTL: 21600,     // 6 ชม. (Trigger ทำใหม่ทุกชั่วโมง)
   TAG_COLS: ['Occasion', 'Style', 'Size Group', 'Size Chart Image'],
 };
+
+// ต่อเข้ากับ webRoute_ ของ Web_Order.gs อัตโนมัติ: คำสั่ง reco / recoPublic มาที่ไฟล์นี้ · คำสั่งอื่นไปที่เดิม
+(function recoHook_() {
+  if (typeof webRoute_ !== 'function' || webRoute_.__reco) return;
+  const orig = webRoute_;
+  const wrapped = function (b) { const r = webRecoRoute_(b); return r || orig(b); };
+  wrapped.__reco = true;
+  webRoute_ = wrapped;   // eslint-disable-line no-func-assign
+})();
 
 function webRecoRoute_(b) {
   switch (b && b.action) {
@@ -207,12 +215,15 @@ function recoSetup() {
     const t = admSheet_().getSheetByName((typeof ADM !== 'undefined' && ADM.INFO_TAB) || 'Product Details');
     let heads = webHeads_(t);
     const add = RECO.TAG_COLS.filter(h => heads.indexOf(h) < 0);
-    if (add.length) t.getRange(1, heads.length + 1, 1, add.length).setValues([add]).setFontWeight('bold');
+    if (add.length) { const rg = t.getRange(1, heads.length + 1, 1, add.length); rg.setValues([add]); rg.setFontWeight('bold'); }
     msg.push('✅ คอลัมน์ป้ายใน Product Details: ' + RECO.TAG_COLS.join(', ') + (add.length ? ' (เพิ่มใหม่ ' + add.join(', ') + ')' : ''));
   } catch (err) { msg.push('⚠️ เพิ่มคอลัมน์ใน Product Details ไม่ได้: ' + err); }
   const n = recoRebuild();
   msg.push('✅ คำนวณรอบแรกแล้ว: ลูกค้าที่มีข้อมูล ' + n + ' คน');
-  msg.push('', 'อย่าลืม: เพิ่มบรรทัด webRecoRoute_ ใน webRoute_ ของ Web_Order.gs แล้ว Deploy → New version');
+  let hooked = false;
+  try { hooked = !!(typeof webRoute_ === 'function' && (webRoute_.__reco || webRoute_({ action: 'recoPublic' }).v)); } catch (e) { hooked = false; }
+  msg.push(hooked ? '✅ เชื่อมกับหน้าเว็บแล้ว (reco / recoPublic)' : '⚠️ ยังเชื่อมกับ Web_Order.gs ไม่ได้ · ลากไฟล์ Web_Reco ให้อยู่ใต้ Web_Order.gs แล้ว Run อีกครั้ง');
+  msg.push('', 'ขั้นสุดท้าย: Deploy → Manage deployments → Edit → Version: New version → Deploy');
   console.log(msg.join('\n'));
   try { SpreadsheetApp.getUi().alert(msg.join('\n')); } catch (e) { /* รันจาก editor */ }
 }
