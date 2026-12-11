@@ -40,7 +40,7 @@ var DASH = {
   MAX_DAYS: 180,
   CACHE_SEC: 300,
   OA_CLICK: 'Add LINE OA',
-  ADMIN_PAGE: 'https://meraofficial.co/staging/dash.html',   // ย้ายไปหน้าหลักแล้วเปลี่ยนเป็น /dash.html
+  ADMIN_PAGE: 'https://meraofficial.co/admin.html',   // แดชบอร์ดอยู่ในหน้า Mera Admin (11 ธ.ค.)
   MAX_PRODUCTS: 60,
   MAX_STOCK_ALERTS: 40,
 };
