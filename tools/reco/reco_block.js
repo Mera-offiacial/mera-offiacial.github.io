@@ -1,0 +1,252 @@
+/* =====================================================================
+ * Mera Reco (ธ.ค. 2026): เรียงสินค้าตามความชอบของลูกค้า + ป้ายแท็ก (โอกาสใช้งาน / ทรง / สไตล์)
+ *  ข้อมูลความชอบ 3 ทาง
+ *   1) RECO.prof  จากหลังบ้าน (action 'reco', ต้องล็อกอิน LINE): หมวด/งบ/ไซซ์ที่ตอบใน LINE OA + สินค้าที่เคยดู/กดซื้อ/จอง/ซื้อ/ตอบดีล
+ *   2) TASTE      ในเครื่องลูกค้า (localStorage 'mera-taste'): สินค้าที่ดู / ใส่ตะกร้า / กดหัวใจ / ป้ายที่กด · ใช้ได้แม้ยังไม่สมัคร
+ *   3) RECO.pub   สาธารณะ (action 'recoPublic'): สินค้ายอดนิยม (ไม่นับทีมงาน) + ป้ายจากแท็บ Product Details
+ *  ไม่มีข้อมูลเลย → เรียงแบบเดิม (rankList เดิม: ใหม่ก่อน → ลำดับชีต → หมดท้ายสุด)
+ * ===================================================================== */
+const RECO = { prof: null, pub: null, ver: 0, aff: null, affVer: -1 };
+const TASTE_KEY = 'mera-taste', RECO_PUB_KEY = 'mera-reco-pub', RECO_ME_KEY = 'mera-reco-me';
+let TASTE = (() => { try { return JSON.parse(localStorage.getItem(TASTE_KEY) || '{}') || {}; } catch (_) { return {}; } })();
+try { const c = JSON.parse(localStorage.getItem(RECO_PUB_KEY) || 'null'); if (c && c.popular) RECO.pub = c; } catch (_) {}
+try { const c = JSON.parse(localStorage.getItem(RECO_ME_KEY) || 'null'); if (c && c.prof) RECO.prof = c.prof, RECO.profSub = c.sub; } catch (_) {}
+
+const recoDecay = (w, t) => t ? w * Math.pow(0.5, Math.max(0, Date.now() - t) / (30 * 864e5)) : w;
+function tasteSave() { RECO.ver++; try { localStorage.setItem(TASTE_KEY, JSON.stringify(TASTE)); } catch (_) {} }
+// สินค้าที่ลูกค้าสนใจในเครื่องนี้: ดู +1 · หัวใจ +2 · ใส่ตะกร้า/ซื้อ +3
+function tasteAdd(id, w) {
+  if (!id || !PRODUCTS.some(p => p.id === id)) return;
+  const t = (TASTE.p = TASTE.p || {}), o = t[id] || [0, 0];
+  t[id] = [Math.round((recoDecay(o[0], o[1]) + w) * 100) / 100, Date.now()];
+  const ks = Object.keys(t);
+  if (ks.length > 80) ks.sort((a, b) => t[a][1] - t[b][1]).slice(0, ks.length - 80).forEach(k => delete t[k]);
+  tasteSave();
+}
+// ป้ายที่ลูกค้ากด (เช่น ใส่ทำงาน) +2
+function tasteTag(tag) { const t = (TASTE.g = TASTE.g || {}), o = t[tag] || [0, 0]; t[tag] = [Math.round((recoDecay(o[0], o[1]) + 2) * 100) / 100, Date.now()]; tasteSave(); }
+
+/* ---------- ป้ายแท็กของสินค้า ---------- */
+const OTAG = {
+  'occ:work': ['ใส่ทำงาน', 'Work'], 'occ:trip': ['ใส่เที่ยว', 'Going out'], 'occ:daily': ['ใส่ทุกวัน', 'Everyday'], 'occ:event': ['ออกงาน', 'Events'],
+  'fit:free': ['Free size', 'Free size'], 'fit:over': ['Oversize', 'Oversize'], 'fit:plus': ['Plus size', 'Plus size'], 'fit:petite': ['ตัวเล็ก', 'Petite'],
+};
+const OCC_ORDER = ['occ:work', 'occ:trip', 'occ:daily', 'occ:event'];
+const occOf = s => /ออกงาน/.test(s) ? 'occ:event' : /ทำงาน|work/i.test(s) ? 'occ:work' : /เที่ยว|travel|going out/i.test(s) ? 'occ:trip' : /ทุกวัน|everyday|daily/i.test(s) ? 'occ:daily' : '';
+const fitOf = s => /plus/i.test(s) ? 'fit:plus' : /petite|ตัวเล็ก/i.test(s) ? 'fit:petite' : /oversize|โอเวอร์ไซ/i.test(s) ? 'fit:over' : /free\s*size|ฟรีไซ/i.test(s) ? 'fit:free' : '';
+const tagLabel = t => t.indexOf('sty:') === 0 ? t.slice(4) : (OTAG[t] ? L(OTAG[t][0], OTAG[t][1]) : t);
+const TAGC = {};
+function ptags(p) {
+  const ck = p.id + '|' + RECO.ver + '|' + (S.pinfo === TAGC._src ? 1 : 0);
+  if (TAGC._src !== S.pinfo) { for (const k in TAGC) if (k !== '_src') delete TAGC[k]; TAGC._src = S.pinfo; }
+  if (TAGC[p.id] && TAGC[p.id].ck === ck) return TAGC[p.id].v;
+  const info = pdata(p), pub = (RECO.pub && RECO.pub.tags && RECO.pub.tags[p.key]) || {};
+  const occ = new Set(), fit = new Set(), sty = new Set();
+  const noteOcc = (String(info.note || '').match(/^โอกาสใช้งาน:\s*(.+)$/m) || [])[1];
+  [info.occasion, noteOcc].concat(pub.occ || []).forEach(v => String(v || '').split(/\s*[,\n]\s*/).forEach(s => { const o = occOf(s); if (o) occ.add(o); }));
+  if (p.cat === 'สูท') occ.add('occ:work');
+  (pub.fit || []).concat(info.fit ? [info.fit] : []).forEach(s => { const f = fitOf(String(s)); if (f) fit.add(f); });
+  const sizes = uniq(p.v.map(x => x[1]).filter(Boolean));
+  if (sizes.length && sizes.every(z => /free/i.test(z))) fit.add('fit:free');
+  const txt = [p.name, info.size, info.description, info.detail].join(' ');
+  if (/oversize|โอเวอร์ไซ/i.test(txt)) fit.add('fit:over');
+  if (/plus\s*size|plussize/i.test(txt + ' ' + brandById(p.brand).name)) fit.add('fit:plus');
+  (pub.style || []).forEach(s => sty.add('sty:' + s));
+  const v = { occ: OCC_ORDER.filter(t => occ.has(t)), fit: [...fit], sty: [...sty] };
+  v.all = v.occ.concat(v.fit, v.sty);
+  TAGC[p.id] = { ck, v };
+  return v;
+}
+const hasTag = (p, t) => ptags(p).all.indexOf(t) >= 0;
+// ป้ายเล็กบนการ์ดสินค้า (ไม่เกิน 2)
+function cardTags(p) {
+  const t = ptags(p), pick = t.occ.slice(0, 2).concat(t.fit).slice(0, 2);
+  return pick.length ? '<span class="otags">' + pick.map(x => '<i>' + esc(tagLabel(x)) + '</i>').join('') + '</span>' : '';
+}
+// แถวป้ายในหน้าสินค้า (กดแล้วไปดูสินค้าที่มีป้ายเดียวกัน)
+function productTags(p) {
+  const t = ptags(p); if (!t.all.length) return '';
+  const grp = (lbl, arr) => arr.length ? '<span class="otl">' + lbl + '</span>' + arr.map(x => '<button class="otag" data-a="otag" data-v="' + esc(x) + '">' + esc(tagLabel(x)) + '</button>').join('') : '';
+  return '<div class="otagrow">' + grp(L('เหมาะกับ', 'Good for'), t.occ) + grp(L('ทรง', 'Fit'), t.fit) + grp(L('สไตล์', 'Style'), t.sty) + '</div>';
+}
+// แถบเลือกป้ายเหนือ "สินค้าทั้งหมด"
+function tagBar(list) {
+  const cnt = {}; list.forEach(p => ptags(p).occ.concat(ptags(p).fit.filter(f => f !== 'fit:free')).forEach(t => { cnt[t] = (cnt[t] || 0) + 1; }));
+  const ts = OCC_ORDER.concat(['fit:over', 'fit:plus', 'fit:petite']).filter(t => cnt[t]);
+  if (!ts.length && !S.tag) return '';
+  return '<div class="otagbar hscroll" data-k="otags">' + (S.tag && ts.indexOf(S.tag) < 0 ? '<button class="otag on" data-a="otag" data-v="' + esc(S.tag) + '">' + esc(tagLabel(S.tag)) + ' ✕</button>' : '') +
+    ts.map(t => '<button class="otag' + (S.tag === t ? ' on' : '') + '" data-a="otag" data-v="' + esc(t) + '">' + esc(tagLabel(t)) + (S.tag === t ? ' ✕' : '') + '</button>').join('') + '</div>';
+}
+
+/* ---------- ทำความสะอาดข้อความจากแบรนด์ (ลูกค้าไม่ต้องเห็น) ---------- */
+// ลบ: ราคาที่แบรนด์พิมพ์เอง · @ไลน์/IG ของแบรนด์ · ช่องทางร้านอื่น · แฮชแท็ก · "สอบถาม…"
+function cleanTxt(s) {
+  if (!s) return '';
+  return String(s).split('\n').map(line => {
+    let x = line;
+    if (/^\s*(price|ราคา)\s*[:：]/i.test(x)) return null;
+    if (/(shopee|lazada|tiktok|line\s*shop|inbox|ทักแชท|สอบถาม)/i.test(x)) return null;
+    if (/(^|\s)@[\w.]{3,}/.test(x)) return null;
+    x = x.replace(/\(?\s*\d[\d,]*\s*(thb|bth|baht)\s*\)?/ig, '').replace(/(^|\s)#[^\s#]+/g, ' ').replace(/[🛒]/g, '');
+    x = x.replace(/\s*:{2,}\s*$/, '').replace(/[ \t]+$/, '');
+    if (line.trim() && !x.replace(/[\s:·|\-–—]/g, '')) return null;
+    return x;
+  }).filter(v => v !== null).join('\n').replace(/\n{3,}/g, '\n\n').trim();
+}
+// หมายเหตุ: ซ่อนข้อมูลภายใน (พัสดุ / ที่มาสินค้า / ลิงก์ช่องทางอื่น / ประเภท) · โอกาสใช้งานไปเป็นป้ายแทน
+// ยกเว้น "มีตำหนิ" ต้องบอกลูกค้าเสมอ
+function cleanNote(s) {
+  if (!s) return '';
+  const out = String(s).split('\n').map(line => {
+    const m = /^\s*(พัสดุ|ที่มาสินค้า|ลิงก์ช่องทางอื่น|โอกาสใช้งาน|ประเภท)\s*:\s*(.*)$/.exec(line);
+    if (!m) return line;
+    if (m[1] === 'ที่มาสินค้า' && /ตำหนิ/.test(m[2])) return L('สภาพสินค้า: ', 'Condition: ') + m[2].split(/\s*,\s*/).filter(x => /ตำหนิ/.test(x)).join(', ');
+    return null;
+  }).filter(v => v !== null);
+  const seen = {};
+  return cleanTxt(out.filter(l => { const k = l.trim(); if (!k || !/^[*!\s]*[ก-๙A-Za-z]/.test(k) || k.indexOf(':') >= 0) return true; if (seen[k]) return false; seen[k] = 1; return true; }).join('\n'));
+}
+// แยกข้อความไซซ์ของแบรนด์: บรรทัดสัดส่วนนางแบบ → กล่อง "นางแบบ" · บรรทัดโฆษณา/ซ้ำซ้อน → ตัดทิ้ง · ที่เหลือ → ตารางไซซ์
+function splitSize(text) {
+  const lines = [], model = [];
+  let inModel = false;
+  String(text || '').split(/\n+/).map(s => s.trim()).filter(Boolean).forEach(l => {
+    if (/^model\b|สัดส่วนนางแบบ|นางแบบ/i.test(l)) { inModel = true; const x = l.replace(/^model\s*:*\s*|สัดส่วนนางแบบ\s*:*\s*/i, '').trim().replace(/\.$/, '')
+      .replace(/^(\d+)\s*\/\s*(\d+)\s*\/\s*(\d+)$/, L('อก $1 · เอว $2 · สะโพก $3', 'Bust $1 · Waist $2 · Hip $3')).replace(/^bust\s*/i, L('อก ', 'Bust '));
+      if (x) model.push(x); return; }
+    if (inModel && /^(อก|เอว|สะโพก|ส่วนสูง|สูง|ใส่ไซ|size\s*:)/i.test(l)) { model.push(l.replace(/^size\s*:+\s*/i, L('ใส่ ', 'Wears '))); return; }
+    inModel = false;
+    if (/^size\s*:*\s*$|^size\s*:{2,}|^colou?rs?\s*:|^drop\s*\d+|^(top|bottom)\s*:/i.test(l)) return;
+    lines.push(l);
+  });
+  return { lines, model };
+}
+const IC_LINEG = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect width="24" height="24" rx="6" fill="#06C755"/><path d="M12 5.6c-4 0-7.1 2.5-7.1 5.6 0 2.8 2.5 5.1 5.8 5.5l-.5 2.1 2.8-2c3.4-.3 6-2.7 6-5.6 0-3.1-3.1-5.6-7-5.6z" fill="#fff"/></svg>';
+function sizeFoot(p) {
+  const info = pdata(p), m = splitSize(cleanTxt(info.size || '')).model;
+  return (m.length ? '<div class="sznote"><b>' + L('นางแบบ', 'Model') + '</b><br>' + m.map(esc).join('<br>') + '</div>' : '') + askSizeLink(p);
+}
+function askSizeHref(p) {
+  const b = brandById(p.brand);
+  return 'https://line.me/R/oaMessage/' + encodeURIComponent(LINE_ID) + '/?' + encodeURIComponent('สอบถามไซซ์\n' + b.name + ' – ' + p.name);
+}
+const askSizeLink = p => '<a class="asksz" href="' + esc(askSizeHref(p)) + '" target="_blank" rel="noopener">' + IC_LINEG + L('ไม่แน่ใจไซซ์? ถามทีม Mera ทาง LINE', 'Not sure? Ask Mera on LINE') + '</a>';
+
+// สินค้ามีตำหนิ (เช่น ตะกร้า DEFECT) → ไม่โชว์ป้าย "ไม่มีตำหนิ"
+const isDefect = p => { const i = pdata(p); return /defect|ตำหนิ/i.test([p.name, i.note, i.size, i.source].join(' ')); };
+
+/* ---------- คะแนนความชอบ ---------- */
+const recoCat = p => (p.cat === 'สูท' || /ว่ายน้ำ|swim/i.test(p.name)) ? 'เสื้อ' : p.cat;
+function recoFind(brand, name) {
+  const nn = norm(name), c = PRODUCTS.filter(p => norm(p.name) === nn);
+  if (c.length <= 1) return c[0] || null;
+  const bid = brandIdOf(brand), nb = norm(brand);
+  return c.find(p => p.brand === bid) || c.find(p => norm(brandById(p.brand).name) === nb) || c[0];
+}
+const BUDGET = { '<300': [0, 299], '300-500': [300, 500], '301-500': [300, 500], '501-700': [501, 700], '701+': [701, 1e9] };
+const budgetOf = s => BUDGET[String(s || '').replace(/[–—\s]/g, '-').replace(/-+/g, '-')] || null;
+function recoAff() {
+  if (RECO.aff && RECO.affVer === RECO.ver) return RECO.aff;
+  const A2 = { prod: {}, brand: {}, cat: {}, tag: {}, bought: {}, pop: {}, prefs: null, n: 0 };
+  const hit = (p, w) => {
+    if (!p) return;
+    A2.n++;
+    A2.prod[p.id] = (A2.prod[p.id] || 0) + w;
+    A2.brand[p.brand] = (A2.brand[p.brand] || 0) + w;
+    const c = recoCat(p); A2.cat[c] = (A2.cat[c] || 0) + w;
+    ptags(p).all.forEach(t => { A2.tag[t] = (A2.tag[t] || 0) + w * 0.5; });
+  };
+  const pr = RECO.prof;
+  if (pr) {
+    (pr.items || []).forEach(x => hit(recoFind(x[0], x[1]), +x[2] || 0));
+    (pr.bought || []).forEach(x => { const p = recoFind(x[0], x[1]); if (p) A2.bought[p.id] = 1; });
+    const pf = pr.prefs || {};
+    if ((pf.categories || []).length || pf.budget || pf.size) A2.prefs = pf;
+    (pf.categories || []).forEach(c => { const k = normCat(c); A2.cat[k] = (A2.cat[k] || 0) + 5; });
+  }
+  const tp = TASTE.p || {}; Object.keys(tp).forEach(id => hit(PRODUCTS.find(p => p.id === id), recoDecay(tp[id][0], tp[id][1])));
+  const tg = TASTE.g || {}; Object.keys(tg).forEach(t => { A2.tag[t] = (A2.tag[t] || 0) + recoDecay(tg[t][0], tg[t][1]); A2.n++; });
+  const pop = (RECO.pub && RECO.pub.popular) || [];
+  pop.forEach((x, i) => { const p = recoFind(x[0], x[1]); if (p && A2.pop[p.id] == null) A2.pop[p.id] = 1 - i / Math.max(pop.length, 1); });
+  RECO.aff = A2; RECO.affVer = RECO.ver;
+  return A2;
+}
+const clampN = (x, lo, hi) => Math.max(lo, Math.min(hi, x || 0));
+const SIZE_ORDER = ['XS', 'S', 'M', 'L', 'XL', '2XL', '3XL', '4XL'];
+const sizeNorm = z => { const s = String(z || '').toUpperCase().replace(/\s+/g, ''); return s === 'XXL' ? '2XL' : s === 'XXXL' ? '3XL' : s; };
+function sizeFit(p, want) {
+  if (!want) return 0;
+  const vs = p.v.filter(x => x[1] && stockOf(x[2]) > 0).map(x => sizeNorm(x[1]));
+  if (!vs.length) return p.v.some(x => x[1]) ? 0 : 0;   // กระเป๋า / ไม่มีไซซ์
+  if (vs.every(z => /FREE/.test(z))) return 1.5;
+  const w = sizeNorm(want);
+  if (w === '2XL+') return vs.some(z => /^[2-9]XL$/.test(z)) || hasTag(p, 'fit:plus') ? 3 : vs.some(z => SIZE_ORDER.indexOf(z) < 0) ? 0 : -4;
+  if (vs.indexOf(w) >= 0) return 3;
+  return vs.some(z => SIZE_ORDER.indexOf(z) >= 0) ? -4 : 0;   // ไซซ์ตัวเลข (เช่น สูท 20) ยังเทียบไม่ได้ → ไม่บวกไม่ลบ
+}
+function budgetFit(p, band) {
+  const b = budgetOf(band); if (!b) return 0;
+  const pr = prRange(p); if (!pr) return 0;
+  const cm = campCard(p), price = cm ? cm.price : pr.min;
+  if (price >= b[0] && price <= b[1]) return 3;
+  if (price < b[0]) return 1;
+  return -clampN((price - b[1]) / Math.max(b[1], 300) * 6, 1, 4);
+}
+function recoScore(p, A2) {
+  let s = 0;
+  s += clampN(A2.cat[recoCat(p)], -6, 10) * 0.5;
+  s += clampN(A2.brand[p.brand], -8, 12) * 0.6;
+  s += clampN(A2.prod[p.id], -10, 6) * 0.4;
+  s += clampN(ptags(p).all.reduce((n, t) => n + (A2.tag[t] || 0), 0), -4, 6) * 0.5;
+  if (A2.prefs) { s += sizeFit(p, A2.prefs.size); s += budgetFit(p, A2.prefs.budget); }
+  if (A2.pop[p.id] != null) s += 2.5 * A2.pop[p.id];
+  if (newAt(p)) s += 3;
+  if (A2.bought[p.id]) s -= 6;
+  return s;
+}
+const recoActive = () => { const A2 = recoAff(); return A2.n > 0 || !!A2.prefs || Object.keys(A2.pop).length > 0; };
+const recoPersonal = () => { const A2 = recoAff(); return A2.n > 0 || !!A2.prefs; };
+// เรียง: มีของก่อน → คะแนนมากก่อน → ลำดับเดิม · แบรนด์เดียวกันติดกันไม่เกิน 2 · ช่องที่ 5,10,… ให้แบรนด์ที่ลูกค้ายังไม่เคยดู
+function recoRank(list) {
+  const A2 = recoAff();
+  const sc = list.map((p, i) => ({ p, i, s: recoScore(p, A2), out: totalStock(p) ? 0 : 1 }))
+    .sort((a, b) => a.out - b.out || b.s - a.s || a.i - b.i);
+  const inS = sc.filter(x => !x.out), outS = sc.filter(x => x.out), res = [];
+  const explore = recoPersonal();
+  while (inS.length) {
+    let k = 0;
+    if (explore && res.length % 5 === 4) { const e = inS.findIndex(x => !(x.p.brand in A2.brand)); if (e >= 0) k = e; }
+    const l1 = res[res.length - 1], l2 = res[res.length - 2];
+    if (k === 0 && l1 && l2 && l1.brand === l2.brand && inS[0].p.brand === l1.brand) { const d = inS.findIndex(x => x.p.brand !== l1.brand); if (d > 0 && d < 8) k = d; }
+    res.push(inS.splice(k, 1)[0].p);
+  }
+  return res.concat(outS.map(x => x.p));
+}
+
+/* ---------- โหลดข้อมูล ---------- */
+function loadRecoPublic() {
+  ckPost('recoPublic').then(j => {
+    if (!j || !j.ok) return;
+    RECO.pub = { popular: j.popular || [], tags: j.tags || {}, at: j.at || 0 }; RECO.ver++;
+    try { localStorage.setItem(RECO_PUB_KEY, JSON.stringify(RECO.pub)); } catch (_) {}
+    render();
+  }).catch(() => {});
+}
+function loadReco() {
+  if (!A.idToken) return;
+  if (RECO.profSub && A.sub && RECO.profSub !== A.sub) { RECO.prof = null; RECO.ver++; }
+  ckPost('reco', { idToken: A.idToken }).then(j => {
+    if (!j || !j.ok) return;
+    RECO.prof = { prefs: j.prefs || {}, items: j.items || [], bought: j.bought || [] }; RECO.profSub = A.sub; RECO.ver++;
+    try { localStorage.setItem(RECO_ME_KEY, JSON.stringify({ sub: A.sub, prof: RECO.prof })); } catch (_) {}
+    if (S.view === 'home') render();
+  }).catch(() => {});
+}
+(function recoStyle() {
+  const css = '.otags{display:flex;gap:4px;flex-wrap:wrap;margin-top:5px}.otags i{font-style:normal;font-size:10px;line-height:1;padding:4px 7px;border-radius:999px;background:#F3E9E4;color:#5e4b46}' +
+    '.otagrow{display:flex;gap:6px;flex-wrap:wrap;align-items:center}.otl{font-size:12px;color:var(--mut);margin-right:-2px}' +
+    '.otag{border:1px solid #d9cbc5;background:#fff;color:var(--ink2,#3b2f2c);font-size:12px;padding:5px 11px;border-radius:999px;white-space:nowrap;cursor:pointer}.otag.on{background:var(--wine,#841132);border-color:var(--wine,#841132);color:#fff}' +
+    '.otagbar{display:flex;gap:8px;padding:10px 16px 0;overflow-x:auto;scrollbar-width:none}' +
+    '.asksz{display:inline-flex;align-items:center;gap:6px;margin-top:10px;font-size:13px;font-weight:600;color:#06C755;text-decoration:none}.asksz svg{width:18px;height:18px}';
+  const st = document.createElement('style'); st.textContent = css; document.head.appendChild(st);
+})();
