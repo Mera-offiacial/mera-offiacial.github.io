@@ -50,7 +50,7 @@ function ptags(p) {
   if (sizes.length && sizes.every(z => /free/i.test(z))) fit.add('fit:free');
   const txt = [p.name, info.size, info.description, info.detail].join(' ');
   if (/oversize|โอเวอร์ไซ/i.test(txt)) fit.add('fit:over');
-  if (/plus\s*size|plussize/i.test(txt + ' ' + brandById(p.brand).name)) fit.add('fit:plus');
+  if (isPlus(p)) fit.add('fit:plus');
   (pub.style || []).forEach(s => sty.add('sty:' + s));
   const v = { occ: OCC_ORDER.filter(t => occ.has(t)), fit: [...fit], sty: [...sty] };
   v.all = v.occ.concat(v.fit, v.sty);
@@ -58,6 +58,15 @@ function ptags(p) {
   return v;
 }
 const hasTag = (p, t) => ptags(p).all.indexOf(t) >= 0;
+// สินค้า Plus size: ทีมตั้งในคอลัมน์ Size Group (Product Details) ได้ก่อน · ไม่ได้ตั้ง = ดูจากแบรนด์ (Sonthaya, Chertada) หรือคำว่า plus size
+const PLUS_BRANDS = /sonthaya|chertada|plus\s*size/i;
+function isPlus(p) {
+  const f = ((RECO.pub && RECO.pub.tags && RECO.pub.tags[p.key]) || {}).fit || [];
+  if (f.some(x => /plus/i.test(x))) return true;
+  if (f.some(x => /ทั่วไป|petite|ตัวเล็ก|regular/i.test(x))) return false;
+  const info = pdata(p);
+  return PLUS_BRANDS.test(brandById(p.brand).name + ' ' + p.key) || /plus\s*size|plussize/i.test([p.name, info.size, info.description].join(' '));
+}
 // ป้ายเล็กบนการ์ดสินค้า (ไม่เกิน 2)
 function cardTags(p) {
   const t = ptags(p), pick = t.occ.slice(0, 2).concat(t.fit).slice(0, 2);
@@ -174,8 +183,16 @@ function recoAff() {
 const clampN = (x, lo, hi) => Math.max(lo, Math.min(hi, x || 0));
 const SIZE_ORDER = ['XS', 'S', 'M', 'L', 'XL', '2XL', '3XL', '4XL'];
 const sizeNorm = z => { const s = String(z || '').toUpperCase().replace(/\s+/g, ''); return s === 'XXL' ? '2XL' : s === 'XXXL' ? '3XL' : s; };
-function sizeFit(p, want) {
+// ลูกค้าเคยดู/ซื้อสินค้า Plus size → ถือว่าสนใจ ไม่ดันลง
+const plusLover = A2 => (A2.tag['fit:plus'] || 0) >= 2;
+function sizeFit(p, want, A2) {
   if (!want) return 0;
+  if (isPlus(p)) {
+    const w = sizeNorm(want);
+    if (w === '2XL+') return 4;
+    if (w === 'XL') return 1;
+    return A2 && plusLover(A2) ? 0 : -6;   // ลูกค้าไซซ์ XS–L: สินค้า Plus size ลงไปท้าย ๆ (ยังเห็นได้ ไม่ซ่อน)
+  }
   const vs = p.v.filter(x => x[1] && stockOf(x[2]) > 0).map(x => sizeNorm(x[1]));
   if (!vs.length) return p.v.some(x => x[1]) ? 0 : 0;   // กระเป๋า / ไม่มีไซซ์
   if (vs.every(z => /FREE/.test(z))) return 1.5;
@@ -200,7 +217,7 @@ function recoScore(p, A2) {
   s += clampN(A2.brand[p.brand], -8, 12) * 0.6;
   s += clampN(A2.prod[p.id], -10, 6) * 0.4;
   s += clampN(ptags(p).all.reduce((n, t) => n + (A2.tag[t] || 0), 0), -4, 6) * 0.5;
-  if (A2.prefs) { s += sizeFit(p, A2.prefs.size); s += budgetFit(p, A2.prefs.budget); }
+  if (A2.prefs) { s += sizeFit(p, A2.prefs.size, A2); s += budgetFit(p, A2.prefs.budget); }
   if (A2.pop[p.id] != null) s += 2.5 * A2.pop[p.id];
   if (newAt(p)) s += 3;
   if (A2.bought[p.id]) s -= 6;
@@ -261,7 +278,8 @@ function recoWhy(p) {
   if ((A2.prefCats || []).indexOf(recoCat(p)) >= 0 || (A2.cat[recoCat(p)] || 0) > 0.5) w.push(L('หมวดที่ชอบ', 'liked category'));
   if ((A2.brand[p.brand] || 0) > 0.5) w.push(L('แบรนด์ที่เคยดู', 'viewed brand'));
   if ((A2.brand[p.brand] || 0) < -0.5) w.push(L('แบรนด์ที่ไม่ชอบ', 'disliked brand'));
-  if (A2.prefs) { const s = sizeFit(p, A2.prefs.size), b = budgetFit(p, A2.prefs.budget);
+  if (A2.prefs) { const s = sizeFit(p, A2.prefs.size, A2), b = budgetFit(p, A2.prefs.budget);
+    if (isPlus(p)) w.push('Plus size');
     if (s > 0) w.push(L('มีไซซ์', 'has size')); if (s < 0) w.push(L('ไม่มีไซซ์', 'no size'));
     if (b >= 3) w.push(L('ในงบ', 'in budget')); if (b < 0) w.push(L('เกินงบ', 'over budget')); }
   if (A2.pop[p.id] != null) w.push(L('ยอดนิยม', 'popular'));
@@ -270,7 +288,7 @@ function recoWhy(p) {
   if (isDefect(p)) w.push(L('มีตำหนิ', 'defect'));
   return w;
 }
-const demoBadge = p => RECO.demo && recoActive() ? '<span class="rdwhy"><b>' + recoScore(p, recoAff()).toFixed(1) + '</b> ' + esc(recoWhy(p).join(' · ')) + '</span>' : '';
+const demoBadge = p => RECO.demo && recoActive() ? '<span class="rdwhy">' + esc(recoWhy(p).join(' · ')) + '</span>' : '';
 const DEMO_PRESETS = [
   ['ชอบเสื้อ+กระโปรง · งบ <300 · M', { categories: ['เสื้อ', 'กระโปรง'], budget: '<300', size: 'M' }],
   ['สาวทำงาน · Plus size · งบ 701+', { categories: ['เสื้อ'], budget: '701+', size: '2XL+' }],
@@ -303,7 +321,7 @@ function demoPanel() {
     '<b>' + L('งบ', 'Budget') + '</b><div class="rdrow">' + ['<300', '300-500', '501-700', '701+'].map(c => chip('budget', c, P.budget === c)).join('') + '</div>' +
     '<b>' + L('ไซซ์', 'Size') + '</b><div class="rdrow">' + ['XS', 'S', 'M', 'L', 'XL', '2XL+'].map(c => chip('size', c, P.size === c)).join('') + '</div>' +
     '<div class="rdrow">' + chip('clear', '', false, L('ล้าง / กลับเป็นปกติ', 'Reset')) + '</div>' +
-    '<small>' + L('ตัวเลขบนการ์ด = คะแนน · กดดูสินค้าได้ ระบบนับเป็นความชอบด้วย', 'Card number = score') + '</small></div>';
+    '<small>' + L('ข้อความแดงใต้การ์ด = เหตุผลที่ขึ้นลำดับนี้ · กดดูสินค้าได้ ระบบนับเป็นความชอบด้วย', 'Red text = why it ranks here') + '</small></div>';
 }
 if (RECO.demo) {
   const css = '#rdemo{position:fixed;left:50%;transform:translateX(-50%);bottom:76px;z-index:60;width:min(500px,94vw)}' +

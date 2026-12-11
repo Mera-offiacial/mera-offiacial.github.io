@@ -433,10 +433,11 @@ const LIFF_ID = '2011928469-icqhLzdN';
 - แถวโลโก้แบรนด์ (`rankBrands`): แบรนด์ที่สินค้าชิ้นแรกขึ้นเว็บไม่เกิน 30 วัน (`NEW_BRAND_DAYS`) อยู่ซ้ายสุด ขอบแดงไวน์ + ป้าย NEW
 
 ## เรียงสินค้าตามความชอบ + ป้ายแท็ก + ตัดข้อมูลที่ลูกค้าไม่ต้องเห็น (11 ธ.ค. 2026 · หน้าทดลอง)
-- หน้าทดลอง `staging-reco/index.html` ใช้ `assets/app.a82cc5ce.js` (= app.b973df4c.js + `tools/reco/reco_block.js` · สร้างด้วย `tools/reco/build.py`) · หน้าแรกจริงยังใช้ app.b973df4c.js
+- หน้าทดลอง `staging-reco/index.html` ใช้ `assets/app.b71c10b2.js` (= app.b973df4c.js + `tools/reco/reco_block.js` · สร้างด้วย `tools/reco/build.py`) · หน้าแรกจริงยังใช้ app.b973df4c.js
 - เรียง "สินค้าทั้งหมด" ตามคะแนนความชอบ (`recoRank`): หมวด/งบ/ไซซ์จาก LINE OA + สินค้าที่เคยดู/ซื้อ/ตอบดีล (หลังบ้าน `reco`) + ที่ดูในเครื่อง (localStorage `mera-taste`) + ยอดนิยม (`recoPublic`) · ไม่มีข้อมูล = เรียงแบบเดิม (`rankBase`)
 - ป้ายแท็ก: การ์ด (ไม่เกิน 2) · หน้าสินค้า (กดแล้วกรอง) · แถบป้ายเหนือสินค้าทั้งหมด (`S.tag`)
 - ซ่อน: พัสดุ / ที่มาสินค้า / ลิงก์ช่องทางอื่น / ราคาและ @LINE ที่แบรนด์พิมพ์เอง / แฮชแท็ก · คง "มีตำหนิ" · ป้าย "ไม่มีตำหนิ" ไม่ขึ้นกับสินค้ามีตำหนิ
 - ไซซ์: กล่องสัดส่วนนางแบบ + ปุ่มถามไซซ์ทาง LINE
 - หลังบ้าน `tools/apps-script/Web_Reco.gs` (actions `reco`, `recoPublic`) · ติดตั้ง: เพิ่ม `const rec = webRecoRoute_(b); if (rec) return rec;` ใน webRoute_ ของ Web_Order.gs · Run recoSetup · Deploy New version
 - (11 ธ.ค. รอบ 2) ป้าย Mera Verified ไม่ขึ้นกับสินค้ามีตำหนิ (การ์ด + หน้าสินค้า) · สินค้ามีตำหนิ −4 คะแนน · หมวดที่ตอบใน LINE ตรง +5 / ไม่ตรง −2 · โหมดจำลองลูกค้า `?demo=1` (แผงเลือกหมวด/งบ/ไซซ์ + คะแนนและเหตุผลบนการ์ด ไม่บันทึกอะไร)
+- (11 ธ.ค. รอบ 3) แยก Plus size: สินค้า Plus size (Size Group = Plus size ใน Product Details · ไม่ได้ตั้ง = แบรนด์ Sonthaya/Chertada หรือคำว่า plus size) · ลูกค้าไซซ์ 2XL+ ดันขึ้น +4 · XL +1 · XS–L ดันลง −6 (ยังเห็นได้) ยกเว้นลูกค้าเคยดู/ซื้อ Plus size · ตั้ง Size Group = ไซซ์ทั่วไป เพื่อบอกว่าไม่ใช่ Plus size · โหมดจำลองไม่โชว์ตัวเลขคะแนน (เหลือเหตุผล)
