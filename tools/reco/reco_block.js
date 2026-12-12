@@ -238,6 +238,7 @@ function budgetFit(p, band) {
 }
 function recoScore(p, A2) {
   let s = 0;
+  const personal = A2.n > 0 || !!A2.prefs;   // ยังไม่มีข้อมูลของคนนี้ (เข้าครั้งแรก) → ยอดนิยมนำ ของใหม่รอง
   s += clampN(A2.cat[recoCat(p)], -6, 10) * 0.4;
   // หมวดที่ลูกค้าตอบใน LINE = ความตั้งใจชัด: ตรง +5 · ไม่ตรง −2
   if (A2.prefCats && A2.prefCats.length) s += A2.prefCats.indexOf(recoCat(p)) >= 0 ? 5 : -2;
@@ -245,8 +246,8 @@ function recoScore(p, A2) {
   s += clampN(A2.prod[p.id], -10, 6) * 0.4;
   s += clampN(ptags(p).all.reduce((n, t) => n + (A2.tag[t] || 0), 0), -4, 6) * 0.5;
   if (A2.prefs) { s += sizeFit(p, A2.prefs.size, A2); s += budgetFit(p, A2.prefs.budget); }
-  if (A2.pop[p.id] != null) s += 2.5 * A2.pop[p.id];
-  if (newAt(p)) s += 3;
+  if (A2.pop[p.id] != null) s += (personal ? 2.5 : 8) * A2.pop[p.id];
+  if (newAt(p)) s += personal ? 3 : 1.5;
   if (A2.bought[p.id]) s -= 6;
   if (isDefect(p)) s -= 4;   // สินค้ามีตำหนิ ไม่ขึ้นนำ
   return s;
