@@ -361,17 +361,26 @@ if (RECO.demo) {
   setTimeout(demoPanel, 300);
 }
 
-/* ---------- ยังไม่ล็อกอิน: เห็นสินค้า 8 ชิ้นแรก (ขายดี) · ที่เหลือเบลอ + ปุ่มล็อกอินด้วย LINE ---------- */
-const GUEST_LIMIT = 8;
-const isLoggedIn = () => !!(A.sub || A.idToken || (readMember() || {}).sub);
+/* ---------- ยังไม่เป็นสมาชิก: เห็นสินค้า 8 ชิ้นแรก (ขายดี) · ที่เหลือเบลอ + ปุ่มสมัครสมาชิก (ขั้นตอนเดียวกับตอนจองดีล/สั่งซื้อ) ---------- */
+const GUEST_LIMIT = 8, FULL_KEY = 'mera-full';
+const isLoggedIn = () => {
+  if ((readMember() || {}).sub) return true;                       // สมัครผ่านหน้าแรกแบบเดิม
+  try { if (localStorage.getItem(FULL_KEY) === '1') return true; } catch (_) {}   // สมัคร/ยืนยันสมาชิกผ่านปุ่มนี้แล้ว
+  const pf = RECO.prof && RECO.prof.prefs;                          // ล็อกอินแล้วและเคยตอบคำถามสมาชิก
+  return !!(A.sub && pf && ((pf.categories || []).length || pf.budget || pf.size));
+};
+function guestJoin() {
+  const done = () => { try { localStorage.setItem(FULL_KEY, '1'); } catch (_) {} loadReco(); render(); };
+  if (window.MeraCheckout && MeraCheckout.requireMember) return MeraCheckout.requireMember(done);
+  return gateLogin();
+}
 function gateGrid(list) {
   if (isLoggedIn() || RECO.demo || list.length <= GUEST_LIMIT) return '<div class="grid2">' + list.map(p => pcard(p)).join('') + '</div>';
-  const rest = list.length - GUEST_LIMIT;
   return '<div class="grid2">' + list.slice(0, GUEST_LIMIT).map(p => pcard(p)).join('') + '</div>' +
     '<div class="glock"><div class="grid2 glock-blur" aria-hidden="true" inert>' + list.slice(GUEST_LIMIT, GUEST_LIMIT + 4).map(p => pcard(p)).join('') + '</div>' +
-    '<div class="glock-cta"><b>' + L('ยังมีอีก ' + rest + ' ชิ้น', rest + ' more products') + '</b>' +
-    '<span>' + L('ล็อกอินด้วย LINE เพื่อดูสินค้าทั้งหมด และให้ Mera เลือกสินค้าที่ตรงกับคุณ', 'Log in with LINE to see everything, picked for you') + '</span>' +
-    '<button class="btn-line" data-a="login">' + IC_LINEG + L('ล็อกอินด้วย LINE', 'Log in with LINE') + '</button></div></div>';
+    '<div class="glock-cta"><b>' + L('สมัครสมาชิก Mera เพื่อดูสินค้าทั้งหมด', 'Join Mera to see all products') + '</b>' +
+    '<span>' + L('สมัครด้วยบัญชี LINE · Mera จะเลือกสินค้าที่ตรงกับคุณให้', 'Sign up with LINE · we\'ll pick products for you') + '</span>' +
+    '<button class="btn-line" data-a="guestJoin">' + IC_LINEG + L('สมัครสมาชิก / เข้าสู่ระบบ', 'Join / Log in') + '</button></div></div>';
 }
 (function guestStyle() {
   const css = '.glock{position:relative;margin-top:12px}.glock-blur{filter:blur(7px);opacity:.6;pointer-events:none;user-select:none;max-height:520px;overflow:hidden}' +
