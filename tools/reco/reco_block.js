@@ -282,6 +282,7 @@ function loadRecoPublic() {
 }
 function loadReco() {
   if (!A.idToken) return;
+  try { if (sessionStorage.getItem('mera-join') === '1' && !isLoggedIn()) setTimeout(guestJoin, 400); } catch (_) {}
   if (RECO.profSub && A.sub && RECO.profSub !== A.sub) { RECO.prof = null; RECO.ver++; }
   ckPost('reco', { idToken: A.idToken }).then(j => {
     if (!j || !j.ok) return;
@@ -370,7 +371,8 @@ const isLoggedIn = () => {
   return !!(A.sub && pf && ((pf.categories || []).length || pf.budget || pf.size));
 };
 function guestJoin() {
-  const done = () => { try { localStorage.setItem(FULL_KEY, '1'); } catch (_) {} loadReco(); render(); };
+  const done = () => { try { localStorage.setItem(FULL_KEY, '1'); sessionStorage.removeItem('mera-join'); } catch (_) {} loadReco(); render(); };
+  try { sessionStorage.setItem('mera-join', '1'); } catch (_) {}   // กลับจากหน้าล็อกอิน LINE แล้วทำต่อให้เอง (ตอบคำถามสมาชิก)
   if (window.MeraCheckout && MeraCheckout.requireMember) return MeraCheckout.requireMember(done);
   return gateLogin();
 }
