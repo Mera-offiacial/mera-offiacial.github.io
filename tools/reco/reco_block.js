@@ -360,3 +360,23 @@ if (RECO.demo) {
   const st = document.createElement('style'); st.textContent = css; document.head.appendChild(st);
   setTimeout(demoPanel, 300);
 }
+
+/* ---------- ยังไม่ล็อกอิน: เห็นสินค้า 8 ชิ้นแรก (ขายดี) · ที่เหลือเบลอ + ปุ่มล็อกอินด้วย LINE ---------- */
+const GUEST_LIMIT = 8;
+const isLoggedIn = () => !!(A.sub || A.idToken || (readMember() || {}).sub);
+function gateGrid(list) {
+  if (isLoggedIn() || RECO.demo || list.length <= GUEST_LIMIT) return '<div class="grid2">' + list.map(p => pcard(p)).join('') + '</div>';
+  const rest = list.length - GUEST_LIMIT;
+  return '<div class="grid2">' + list.slice(0, GUEST_LIMIT).map(p => pcard(p)).join('') + '</div>' +
+    '<div class="glock"><div class="grid2 glock-blur" aria-hidden="true" inert>' + list.slice(GUEST_LIMIT, GUEST_LIMIT + 4).map(p => pcard(p)).join('') + '</div>' +
+    '<div class="glock-cta"><b>' + L('ยังมีอีก ' + rest + ' ชิ้น', rest + ' more products') + '</b>' +
+    '<span>' + L('ล็อกอินด้วย LINE เพื่อดูสินค้าทั้งหมด และให้ Mera เลือกสินค้าที่ตรงกับคุณ', 'Log in with LINE to see everything, picked for you') + '</span>' +
+    '<button class="btn-line" data-a="login">' + IC_LINEG + L('ล็อกอินด้วย LINE', 'Log in with LINE') + '</button></div></div>';
+}
+(function guestStyle() {
+  const css = '.glock{position:relative;margin-top:12px}.glock-blur{filter:blur(7px);opacity:.6;pointer-events:none;user-select:none;max-height:520px;overflow:hidden}' +
+    '.glock-cta{position:absolute;inset:40px 16px auto;background:#fff;border-radius:18px;padding:18px 16px;text-align:center;box-shadow:0 10px 30px rgba(0,0,0,.18);display:flex;flex-direction:column;gap:8px;align-items:center}' +
+    '.glock-cta b{font-size:17px}.glock-cta span{font-size:13px;color:var(--mut);line-height:1.45}' +
+    '.glock-cta .btn-line{display:inline-flex;align-items:center;gap:8px;border:0;border-radius:999px;padding:11px 20px;background:#06C755;color:#fff;font-weight:700;font-size:15px;margin-top:4px}.glock-cta .btn-line svg{width:20px;height:20px}';
+  const st = document.createElement('style'); st.textContent = css; document.head.appendChild(st);
+})();

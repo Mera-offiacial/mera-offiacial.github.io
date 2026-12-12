@@ -72,6 +72,12 @@ rep("const res = q ? PRODUCTS.filter(p => [p.name,", "const res = q ? PRODUCTS.f
 rep("L(PRODUCTS.length + ' สินค้า · ' + BRANDS.length + ' แบรนด์', PRODUCTS.length + ' products · ' + BRANDS.length + ' brands')",
     "L(PRODUCTS.filter(shown).length + ' สินค้า · ' + BRANDS.length + ' แบรนด์', PRODUCTS.filter(shown).length + ' products · ' + BRANDS.length + ' brands')")
 
+# 7e) ยังไม่ล็อกอิน: สินค้าทั้งหมดโชว์ 8 ชิ้นแรก ที่เหลือเบลอ + ปุ่มล็อกอิน
+rep("(list.length ? '<div class=\"grid2\">' + list.map(p => pcard(p)).join('') + '</div>' : '<p class=\"muted\" style=\"text-align:center;padding:30px\">' + L('ไม่พบสินค้า', 'No products') + '</p>') + '</section>';",
+    "(list.length ? gateGrid(list) : '<p class=\"muted\" style=\"text-align:center;padding:30px\">' + L('ไม่พบสินค้า', 'No products') + '</p>') + '</section>';")
+rep("  h += '<p style=\"text-align:center;font-size:11px;color:var(--mut);margin:22px 0 14px\">' + L('ไม่มีสินค้าเพิ่มแล้ว', 'No more products",
+    "  if (isLoggedIn() || RECO.demo) h += '<p style=\"text-align:center;font-size:11px;color:var(--mut);margin:22px 0 14px\">' + L('ไม่มีสินค้าเพิ่มแล้ว', 'No more products")
+
 # 8) ปุ่ม: ป้าย / หัวใจ / ตะกร้า เก็บความชอบในเครื่อง
 rep("    case 'cat': S.cat = v; return render();",
     "    case 'cat': S.cat = v; return render();\n"
