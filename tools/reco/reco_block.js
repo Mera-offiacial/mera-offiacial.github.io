@@ -300,6 +300,7 @@ function loadReco() {
     if (!j || !j.ok) return;
     RECO.prof = { prefs: j.prefs || {}, items: j.items || [], bought: j.bought || [] }; RECO.profSub = A.sub; RECO.ver++;
     if (j.questions) RECO.questions = j.questions;
+    RECO.ship = j.ship || null;
     let ask = false; try { ask = sessionStorage.getItem('mera-ask-taste') === '1'; sessionStorage.removeItem('mera-ask-taste'); } catch (_) {}
     // เด้งเองเฉพาะ: หลังกดสมัครจากหน้าแรก หรือ ตอนเพิ่งเปิดเว็บที่หน้าแรก (ไม่เด้งทับตอนกำลังสั่งซื้อ)
     const boot = S.view === 'home' && performance.now() < 8000 && !tasteSkipped();
@@ -479,6 +480,7 @@ function tasteRender() {
     '<div class="tqtop">' + (T.i ? '<button class="tqback" data-tq="back" aria-label="back">‹</button>' : '<span></span>') +
     '<span class="tqcount">' + L('ข้อ ' + (T.i + 1) + ' จาก ' + n, (T.i + 1) + ' of ' + n) + '</span><button class="tqx" data-tq="skip">' + L('ไว้ทีหลัง', 'Later') + '</button></div>' +
     '<div class="tqbar"><i style="width:' + pct + '%"></i></div>' +
+    (RECO.ship && RECO.ship.free ? '<p class="tqgift">🎁 ' + L('คุณได้สิทธิ์ส่งฟรีทุกออเดอร์แล้ว ตอบให้ครบ แล้วเริ่มช้อปสินค้าที่ Mera เลือกให้คุณได้เลย', 'You\'ve got free shipping on every order — finish up and start shopping your picks') + '</p>' : '') +
     (T.i === 0 ? '<p class="tqintro">' + L('ตอบ ' + n + ' ข้อสั้น ๆ เพื่อให้ Mera ช่วยเลือกสินค้าที่ตรงกับคุณมากขึ้น', n + ' quick questions so Mera can pick what suits you') + '</p>' : '') +
     '<div class="tqbody"><div class="tqsec"><b>' + cur.t + '</b>' + (cur.sub ? '<small>' + cur.sub + '</small>' : '') + chips + '</div></div>' +
     '<div class="tqfoot">' + (T.err ? '<p class="tqerr">' + esc(T.err) + '</p>' : '') +
@@ -494,6 +496,7 @@ function tastePost() {
     if (RECO.prof) RECO.prof.prefs = j.prefs; else RECO.prof = { prefs: j.prefs, items: [], bought: [] };
     RECO.ver++; try { localStorage.setItem(RECO_ME_KEY, JSON.stringify({ sub: A.sub, prof: RECO.prof })); localStorage.setItem(FULL_KEY, '1'); } catch (_) {}
     tasteClose(false); scrollToId('z-shop');
+    if (RECO.ship && RECO.ship.free && typeof toast === 'function') toast(L('บันทึกแล้ว · ออเดอร์ของคุณส่งฟรี', 'Saved · your orders ship free'));
   }).catch(() => { T.busy = false; T.err = L('บันทึกไม่สำเร็จ ลองอีกครั้ง', 'Could not save, please try again'); tasteRender(); });
 }
 // การ์ดเล็กเหนือสินค้าทั้งหมด สำหรับสมาชิกที่ยังไม่ได้ตอบ (เช่น สมัครตอนสั่งซื้อ)
@@ -502,7 +505,7 @@ const tasteCard = () => (tasteNeeded() && !RECO.demo) ? '<button class="tqcard" 
   const css = '#rtaste{position:fixed;inset:0;z-index:80}#rtaste .tqbg{position:absolute;inset:0;background:rgba(20,10,12,.45)}' +
     '#rtaste .tqbox{position:absolute;left:0;right:0;bottom:0;max-height:92vh;background:#fff;border-radius:22px 22px 0 0;display:flex;flex-direction:column;max-width:560px;margin:0 auto}' +
     '#rtaste .tqtop{display:grid;grid-template-columns:44px 1fr auto;align-items:center;padding:12px 14px 6px}#rtaste .tqback{border:0;background:none;font-size:28px;line-height:1;color:#841132}#rtaste .tqcount{text-align:center;font-size:13px;color:var(--mut);font-weight:600}#rtaste .tqx{border:0;background:none;color:var(--mut);font-size:13px}' +
-    '#rtaste .tqbar{height:6px;margin:0 18px;background:#f3e7e3;border-radius:9px;overflow:hidden}#rtaste .tqbar i{display:block;height:100%;background:#841132;border-radius:9px;transition:width .3s}#rtaste .tqintro{margin:12px 18px 0;font-size:13px;color:var(--mut)}#rtaste .tqbody{min-height:250px}#rtaste .tqsec b{font-size:20px}#rtaste .tqsave.ghost{background:#fff;color:#841132;border:1px solid #841132}' +
+    '#rtaste .tqbar{height:6px;margin:0 18px;background:#f3e7e3;border-radius:9px;overflow:hidden}#rtaste .tqbar i{display:block;height:100%;background:#841132;border-radius:9px;transition:width .3s}#rtaste .tqintro{margin:12px 18px 0;font-size:13px;color:var(--mut)}#rtaste .tqbody{min-height:250px}#rtaste .tqgift{margin:12px 18px 0;padding:10px 12px;border-radius:12px;background:#FBF3F0;color:#841132;font-size:13px;font-weight:600}#rtaste .tqsec b{font-size:20px}#rtaste .tqsave.ghost{background:#fff;color:#841132;border:1px solid #841132}' +
     '#rtaste .tqbody{overflow:auto;padding:0 18px 8px}#rtaste .tqsec{padding:12px 0;border-top:1px solid #f0e6e2}#rtaste .tqsec b{font-size:15px}#rtaste .tqsec small{display:block;color:var(--mut);font-size:12px;margin-top:2px}' +
     '#rtaste .tqrow{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}#rtaste .tqrow button{border:1px solid #d9cbc5;background:#fff;border-radius:999px;padding:8px 14px;font-size:14px}#rtaste .tqrow button.on{background:#841132;border-color:#841132;color:#fff}' +
     '#rtaste .tqfoot{padding:10px 18px calc(14px + env(safe-area-inset-bottom));border-top:1px solid #f0e6e2;display:flex;flex-direction:column;gap:6px}#rtaste .tqsave{border:0;border-radius:999px;background:#841132;color:#fff;font-weight:700;font-size:16px;padding:13px}#rtaste .tqsave[disabled]{opacity:.6}' +
