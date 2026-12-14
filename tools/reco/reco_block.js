@@ -479,7 +479,7 @@ function tasteRender() {
     '<div class="tqtop">' + (T.i ? '<button class="tqback" data-tq="back" aria-label="back">‹</button>' : '<span></span>') +
     '<span class="tqcount">' + L('ข้อ ' + (T.i + 1) + ' จาก ' + n, (T.i + 1) + ' of ' + n) + '</span><button class="tqx" data-tq="skip">' + L('ไว้ทีหลัง', 'Later') + '</button></div>' +
     '<div class="tqbar"><i style="width:' + pct + '%"></i></div>' +
-    (T.i === 0 ? '<p class="tqintro">' + L('ตอบ ' + n + ' ข้อสั้น ๆ (ไม่ถึง 1 นาที) Mera จะเรียงสินค้าที่เหมาะกับคุณขึ้นก่อน', n + ' quick questions — we\'ll put your picks first') + '</p>' : '') +
+    (T.i === 0 ? '<p class="tqintro">' + L('ตอบ ' + n + ' ข้อสั้น ๆ เพื่อให้ Mera ช่วยเลือกสินค้าที่ตรงกับคุณมากขึ้น', n + ' quick questions so Mera can pick what suits you') + '</p>' : '') +
     '<div class="tqbody"><div class="tqsec"><b>' + cur.t + '</b>' + (cur.sub ? '<small>' + cur.sub + '</small>' : '') + chips + '</div></div>' +
     '<div class="tqfoot">' + (T.err ? '<p class="tqerr">' + esc(T.err) + '</p>' : '') +
     ((cur.multi || last || (!cur.req && !has)) ? '<button class="tqsave' + ((!has && !cur.req && !last) ? ' ghost' : '') + '" data-tq="next"' + (T.busy ? ' disabled' : '') + '>' + nextTxt + '</button>' : '') +
@@ -497,7 +497,7 @@ function tastePost() {
   }).catch(() => { T.busy = false; T.err = L('บันทึกไม่สำเร็จ ลองอีกครั้ง', 'Could not save, please try again'); tasteRender(); });
 }
 // การ์ดเล็กเหนือสินค้าทั้งหมด สำหรับสมาชิกที่ยังไม่ได้ตอบ (เช่น สมัครตอนสั่งซื้อ)
-const tasteCard = () => (tasteNeeded() && !RECO.demo) ? '<button class="tqcard" data-a="tasteOpen"><b>' + L('ให้ Mera เลือกสินค้าให้ตรงใจขึ้น', 'Get better picks') + '</b><span>' + L('ตอบสั้น ๆ ว่าชอบสไตล์ไหน · ไม่ถึง 1 นาที', 'Tell us your style · under a minute') + ' ›</span></button>' : '';
+const tasteCard = () => (tasteNeeded() && !RECO.demo) ? '<button class="tqcard" data-a="tasteOpen"><b>' + L('ให้ Mera เลือกสินค้าให้ตรงใจขึ้น', 'Get better picks') + '</b><span>' + L('ตอบสั้น ๆ ว่าชอบแบบไหน เพื่อให้ Mera ช่วยเลือกสินค้าที่ตรงกับคุณมากขึ้น', 'Tell us what you like so Mera can pick better') + ' ›</span></button>' : '';
 (function tasteStyle() {
   const css = '#rtaste{position:fixed;inset:0;z-index:80}#rtaste .tqbg{position:absolute;inset:0;background:rgba(20,10,12,.45)}' +
     '#rtaste .tqbox{position:absolute;left:0;right:0;bottom:0;max-height:92vh;background:#fff;border-radius:22px 22px 0 0;display:flex;flex-direction:column;max-width:560px;margin:0 auto}' +
