@@ -91,16 +91,9 @@ function recoApi_(b) {
     const again = cache.get('reco_u_' + who.userId);
     prof = again ? JSON.parse(again) : { items: [], bought: [] };
   }
-  return { ok: true, v: 1, prefs: recoPrefsOf_(who.userId), items: prof.items || [], bought: prof.bought || [], questions: RECO.Q, ship: recoShip_(who.userId) };
+  return { ok: true, v: 1, prefs: recoPrefsOf_(who.userId), items: prof.items || [], bought: prof.bought || [], questions: RECO.Q };
 }
 
-/** สิทธิ์ส่งฟรีของลูกค้าคนนี้ (ใช้กติกาเดียวกับหน้าสั่งซื้อ) → ใช้โชว์ในหน้าคำถาม · อ่านไม่ได้ = null */
-function recoShip_(uid) {
-  try {
-    if (typeof webShipping_ !== 'function') return null;
-    const s = webShipping_(uid, 0, true);
-    return { free: !!s.free, label: String(s.label || ''), perk: String(s.perk || ''), remaining: s.remaining == null ? null : Number(s.remaining) };
-  } catch (err) { console.warn('recoShip_', err); return null; }
 }
 
 function recoPublicApi_() {

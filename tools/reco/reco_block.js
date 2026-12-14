@@ -300,7 +300,6 @@ function loadReco() {
     if (!j || !j.ok) return;
     RECO.prof = { prefs: j.prefs || {}, items: j.items || [], bought: j.bought || [] }; RECO.profSub = A.sub; RECO.ver++;
     if (j.questions) RECO.questions = j.questions;
-    RECO.ship = j.ship || null;
     let ask = false; try { ask = sessionStorage.getItem('mera-ask-taste') === '1'; sessionStorage.removeItem('mera-ask-taste'); } catch (_) {}
     // เด้งเองเฉพาะ: หลังกดสมัครจากหน้าแรก หรือ ตอนเพิ่งเปิดเว็บที่หน้าแรก (ไม่เด้งทับตอนกำลังสั่งซื้อ)
     const boot = S.view === 'home' && performance.now() < 8000 && !tasteSkipped();
@@ -480,7 +479,6 @@ function tasteRender() {
     '<div class="tqtop">' + (T.i ? '<button class="tqback" data-tq="back" aria-label="back">‹</button>' : '<span></span>') +
     '<span class="tqcount">' + L('ข้อ ' + (T.i + 1) + ' จาก ' + n, (T.i + 1) + ' of ' + n) + '</span><button class="tqx" data-tq="skip">' + L('ไว้ทีหลัง', 'Later') + '</button></div>' +
     '<div class="tqbar"><i style="width:' + pct + '%"></i></div>' +
-    (RECO.ship && RECO.ship.free ? '<p class="tqgift">🎁 ' + L('คุณได้สิทธิ์ส่งฟรีทุกออเดอร์แล้ว ตอบให้ครบ แล้วเริ่มช้อปสินค้าที่ Mera เลือกให้คุณได้เลย', 'You\'ve got free shipping on every order — finish up and start shopping your picks') + '</p>' : '') +
     (T.i === 0 ? '<p class="tqintro">' + L('ตอบ ' + n + ' ข้อสั้น ๆ เพื่อให้ Mera ช่วยเลือกสินค้าที่ตรงกับคุณมากขึ้น', n + ' quick questions so Mera can pick what suits you') + '</p>' : '') +
     '<div class="tqbody"><div class="tqsec"><b>' + cur.t + '</b>' + (cur.sub ? '<small>' + cur.sub + '</small>' : '') + chips + '</div></div>' +
     '<div class="tqfoot">' + (T.err ? '<p class="tqerr">' + esc(T.err) + '</p>' : '') +
@@ -496,7 +494,6 @@ function tastePost() {
     if (RECO.prof) RECO.prof.prefs = j.prefs; else RECO.prof = { prefs: j.prefs, items: [], bought: [] };
     RECO.ver++; try { localStorage.setItem(RECO_ME_KEY, JSON.stringify({ sub: A.sub, prof: RECO.prof })); localStorage.setItem(FULL_KEY, '1'); } catch (_) {}
     tasteClose(false); scrollToId('z-shop');
-    if (RECO.ship && RECO.ship.free && typeof toast === 'function') toast(L('บันทึกแล้ว · ออเดอร์ของคุณส่งฟรี', 'Saved · your orders ship free'));
   }).catch(() => { T.busy = false; T.err = L('บันทึกไม่สำเร็จ ลองอีกครั้ง', 'Could not save, please try again'); tasteRender(); });
 }
 // การ์ดเล็กเหนือสินค้าทั้งหมด สำหรับสมาชิกที่ยังไม่ได้ตอบ (เช่น สมัครตอนสั่งซื้อ)
