@@ -94,8 +94,6 @@ function recoApi_(b) {
   return { ok: true, v: 1, prefs: recoPrefsOf_(who.userId), items: prof.items || [], bought: prof.bought || [], questions: RECO.Q };
 }
 
-}
-
 function recoPublicApi_() {
   const cache = CacheService.getScriptCache();
   const hit = cache.get('reco_pub');
