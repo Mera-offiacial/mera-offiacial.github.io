@@ -182,7 +182,9 @@ function recoFind(brand, name) {
 const BUDGET = { '<300': [0, 299], '300-500': [300, 500], '301-500': [300, 500], '501-700': [501, 700], '701+': [701, 1e9] };
 const budgetOf = s => BUDGET[String(s || '').replace(/[–—\s]/g, '-').replace(/-+/g, '-')] || null;
 function recoAff() {
-  if (RECO.aff && RECO.affVer === RECO.ver) return RECO.aff;
+  // คำนวณใหม่เมื่อข้อมูลความชอบเปลี่ยน หรือรายการสินค้าเพิ่งโหลด/อัปเดต (กันลำดับค้างแบบ "ของใหม่ก่อน")
+  const stamp = RECO.ver + '|' + PRODUCTS.length + '|' + (PRODUCTS[0] && PRODUCTS[0].id) + '|' + (PRODUCTS.length && PRODUCTS[PRODUCTS.length - 1].id) + '|' + Object.keys(S.pinfo || {}).length;
+  if (RECO.aff && RECO.affVer === stamp) return RECO.aff;
   const A2 = { prod: {}, brand: {}, cat: {}, tag: {}, bought: {}, pop: {}, prefs: null, n: 0 };
   const hit = (p, w) => {
     if (!p) return;
@@ -204,7 +206,7 @@ function recoAff() {
   const tg = TASTE.g || {}; Object.keys(tg).forEach(t => { A2.tag[t] = (A2.tag[t] || 0) + recoDecay(tg[t][0], tg[t][1]); A2.n++; });
   const pop = (RECO.pub && RECO.pub.popular) || [];
   pop.forEach((x, i) => { const p = recoFind(x[0], x[1]); if (p && A2.pop[p.id] == null) A2.pop[p.id] = 1 - i / Math.max(pop.length, 1); });
-  RECO.aff = A2; RECO.affVer = RECO.ver;
+  RECO.aff = A2; RECO.affVer = stamp;
   return A2;
 }
 const clampN = (x, lo, hi) => Math.max(lo, Math.min(hi, x || 0));
