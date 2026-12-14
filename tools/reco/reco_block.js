@@ -301,7 +301,9 @@ function loadReco() {
     RECO.prof = { prefs: j.prefs || {}, items: j.items || [], bought: j.bought || [] }; RECO.profSub = A.sub; RECO.ver++;
     if (j.questions) RECO.questions = j.questions;
     let ask = false; try { ask = sessionStorage.getItem('mera-ask-taste') === '1'; sessionStorage.removeItem('mera-ask-taste'); } catch (_) {}
-    if (tasteNeeded() && (ask || !tasteSkipped()) && !RECO.demo && !RECO.tq) setTimeout(tasteOpen, 300);
+    // เด้งเองเฉพาะ: หลังกดสมัครจากหน้าแรก หรือ ตอนเพิ่งเปิดเว็บที่หน้าแรก (ไม่เด้งทับตอนกำลังสั่งซื้อ)
+    const boot = S.view === 'home' && performance.now() < 8000 && !tasteSkipped();
+    if (tasteNeeded() && (ask || boot) && !RECO.demo && !RECO.tq) setTimeout(tasteOpen, 300);
     try { localStorage.setItem(RECO_ME_KEY, JSON.stringify({ sub: A.sub, prof: RECO.prof })); } catch (_) {}
     if (S.view === 'home') render();
   }).catch(() => {});
