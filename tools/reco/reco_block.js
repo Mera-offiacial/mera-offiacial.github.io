@@ -431,43 +431,62 @@ function tasteOpen() {
   tasteRender();
 }
 function tasteClose(skip) { if (skip) { try { localStorage.setItem(TASTE_SKIP, '1'); } catch (_) {} } RECO.tq = null; const el = document.getElementById('rtaste'); if (el) el.remove(); render(); }
+// ทีละข้อ + "ข้อ n จาก N" + แถบความคืบหน้า · ข้อที่เลือกได้ข้อเดียวไปข้อถัดไปเองทันที
+function tasteSteps() {
+  const Q = tasteQ(), T = RECO.tq, st = [];
+  if (T.needLine) st.push(
+    { k: 'categories', multi: true, req: true, opts: Q.categories.concat(['ทุกหมวด']), t: L('สนใจสินค้าหมวดไหน', 'Which categories?'), sub: L('เลือกได้หลายข้อ', 'Pick any') },
+    { k: 'size', req: true, opts: Q.sizes, t: L('ปกติใส่ไซซ์อะไร', 'Your usual size'), sub: L('ใช้แนะนำไซซ์ที่พอดีกับคุณ', 'So we can suggest the right size') },
+    { k: 'budget', req: true, opts: Q.budgets, t: L('งบต่อชิ้นประมาณเท่าไร (บาท)', 'Budget per item (THB)'), sub: '' });
+  st.push(
+    { k: 'occasions', multi: true, opts: Q.occasions, t: L('ส่วนใหญ่แต่งตัวไปที่ไหน', 'Where do you usually wear it?'), sub: L('เลือกได้หลายข้อ', 'Pick any') },
+    { k: 'fit', opts: Q.fits, t: L('ชอบทรงแบบไหน', 'Preferred fit'), sub: '' },
+    { k: 'styles', multi: true, opts: Q.styles, t: L('สไตล์ที่ชอบ', 'Styles you like'), sub: L('เลือกได้สูงสุด 3', 'Up to 3') });
+  return st;
+}
 function tasteRender() {
   const T = RECO.tq; if (!T) return;
   let el = document.getElementById('rtaste');
   if (!el) {
     el = document.createElement('div'); el.id = 'rtaste'; document.body.appendChild(el);
     el.addEventListener('click', e => {
-      const b = e.target.closest('[data-tq]'); if (!b) return; e.preventDefault();
-      const k = b.getAttribute('data-tq'), v = b.getAttribute('data-v'), A1 = RECO.tq.a;
+      const b = e.target.closest('[data-tq]'); if (!b || !RECO.tq) return; e.preventDefault();
+      const T1 = RECO.tq, k = b.getAttribute('data-tq'), v = b.getAttribute('data-v'), A1 = T1.a, steps = tasteSteps(), cur = steps[T1.i];
       if (k === 'skip') return tasteClose(true);
-      if (k === 'save') return tasteSave();
-      if (k === 'categories' || k === 'occasions' || k === 'styles') {
+      if (k === 'back') { T1.i = Math.max(0, T1.i - 1); T1.err = ''; return tasteRender(); }
+      if (k === 'next') {
+        const has = cur.multi ? A1[cur.k].length : A1[cur.k];
+        if (cur.req && !has) { T1.err = L('เลือกอย่างน้อย 1 ข้อนะคะ', 'Please pick one'); return tasteRender(); }
+        if (T1.i < steps.length - 1) { T1.i++; T1.err = ''; return tasteRender(); }
+        return tastePost();
+      }
+      if (cur.multi) {
         if (k === 'categories' && v === 'ทุกหมวด') A1.categories = A1.categories[0] === 'ทุกหมวด' ? [] : ['ทุกหมวด'];
         else { const arr = A1[k].filter(x => x !== 'ทุกหมวด'), i = arr.indexOf(v); if (i >= 0) arr.splice(i, 1); else if (k !== 'styles' || arr.length < 3) arr.push(v); A1[k] = arr; }
-      } else A1[k] = A1[k] === v ? '' : v;
-      RECO.tq.err = ''; tasteRender();
+        T1.err = ''; return tasteRender();
+      }
+      A1[k] = v; T1.err = ''; tasteRender();
+      if (T1.i < steps.length - 1) setTimeout(() => { if (RECO.tq === T1 && T1.a[k] === v) { T1.i++; tasteRender(); } }, 280);
     });
   }
-  const Q = tasteQ(), a = T.a;
-  const chips = (k, opts, multi) => '<div class="tqrow">' + opts.map(o => { const on = multi ? a[k].indexOf(o) >= 0 : a[k] === o; return '<button data-tq="' + k + '" data-v="' + esc(o) + '" class="' + (on ? 'on' : '') + '">' + esc(o) + '</button>'; }).join('') + '</div>';
-  const sec = (t, sub, body) => '<div class="tqsec"><b>' + t + '</b>' + (sub ? '<small>' + sub + '</small>' : '') + body + '</div>';
+  const steps = tasteSteps(); T.i = Math.min(T.i || 0, steps.length - 1);
+  const cur = steps[T.i], a = T.a, n = steps.length, last = T.i === n - 1;
+  const has = cur.multi ? a[cur.k].length : a[cur.k];
+  const pct = Math.round(((T.i + (has ? 1 : 0.35)) / n) * 100);
+  const chips = '<div class="tqrow">' + cur.opts.map(o => { const on = cur.multi ? a[cur.k].indexOf(o) >= 0 : a[cur.k] === o; return '<button data-tq="' + cur.k + '" data-v="' + esc(o) + '" class="' + (on ? 'on' : '') + '">' + esc(o) + '</button>'; }).join('') + '</div>';
+  const nextTxt = T.busy ? L('กำลังบันทึก…', 'Saving…') : last ? L('ดูสินค้าที่เลือกให้คุณ', 'See my picks') : (!cur.req && !has) ? L('ข้ามข้อนี้', 'Skip this one') : L('ถัดไป', 'Next');
   el.innerHTML = '<div class="tqbg"></div><div class="tqbox" role="dialog" aria-modal="true">' +
-    '<div class="tqhead"><b>' + L('บอก Mera หน่อยว่าคุณชอบแบบไหน', 'Tell Mera what you like') + '</b><small>' + L('ตอบครั้งเดียว Mera จะเลือกสินค้าที่ตรงกับคุณขึ้นก่อน', 'Answer once — we\'ll show your picks first') + '</small></div><div class="tqbody">' +
-    (T.needLine ?
-      sec(L('สนใจสินค้าหมวดไหน', 'Categories'), L('เลือกได้หลายข้อ', 'Pick any'), chips('categories', Q.categories.concat(['ทุกหมวด']), true)) +
-      sec(L('งบต่อชิ้นประมาณเท่าไร (บาท)', 'Budget per item (THB)'), '', chips('budget', Q.budgets)) +
-      sec(L('ไซซ์เสื้อผ้าที่ใส่ประจำ', 'Your usual size'), '', chips('size', Q.sizes)) : '') +
-    sec(L('สไตล์ที่ชอบ', 'Styles you like'), L('เลือกได้สูงสุด 3', 'Up to 3'), chips('styles', Q.styles, true)) +
-    sec(L('ส่วนใหญ่แต่งตัวไปที่ไหน', 'Where do you usually wear it?'), L('เลือกได้หลายข้อ', 'Pick any'), chips('occasions', Q.occasions, true)) +
-    sec(L('ชอบทรงแบบไหน', 'Preferred fit'), '', chips('fit', Q.fits)) +
-    '</div><div class="tqfoot">' + (T.err ? '<p class="tqerr">' + esc(T.err) + '</p>' : '') +
-    '<button class="tqsave" data-tq="save"' + (T.busy ? ' disabled' : '') + '>' + (T.busy ? L('กำลังบันทึก…', 'Saving…') : L('บันทึก แล้วดูสินค้า', 'Save & shop')) + '</button>' +
-    '<button class="tqskip" data-tq="skip">' + L('ข้ามไปก่อน', 'Skip for now') + '</button></div></div>';
+    '<div class="tqtop">' + (T.i ? '<button class="tqback" data-tq="back" aria-label="back">‹</button>' : '<span></span>') +
+    '<span class="tqcount">' + L('ข้อ ' + (T.i + 1) + ' จาก ' + n, (T.i + 1) + ' of ' + n) + '</span><button class="tqx" data-tq="skip">' + L('ไว้ทีหลัง', 'Later') + '</button></div>' +
+    '<div class="tqbar"><i style="width:' + pct + '%"></i></div>' +
+    (T.i === 0 ? '<p class="tqintro">' + L('ตอบ ' + n + ' ข้อสั้น ๆ (ไม่ถึง 1 นาที) Mera จะเรียงสินค้าที่เหมาะกับคุณขึ้นก่อน', n + ' quick questions — we\'ll put your picks first') + '</p>' : '') +
+    '<div class="tqbody"><div class="tqsec"><b>' + cur.t + '</b>' + (cur.sub ? '<small>' + cur.sub + '</small>' : '') + chips + '</div></div>' +
+    '<div class="tqfoot">' + (T.err ? '<p class="tqerr">' + esc(T.err) + '</p>' : '') +
+    ((cur.multi || last || (!cur.req && !has)) ? '<button class="tqsave' + ((!has && !cur.req && !last) ? ' ghost' : '') + '" data-tq="next"' + (T.busy ? ' disabled' : '') + '>' + nextTxt + '</button>' : '') +
+    '</div></div>';
 }
-function tasteSave() {
+function tastePost() {
   const T = RECO.tq, a = T.a;
-  if (T.needLine && (!a.categories.length || !a.budget || !a.size)) { T.err = L('กรุณาเลือกหมวด งบ และไซซ์', 'Please pick category, budget and size'); return tasteRender(); }
-  if (!a.styles.length && !a.occasions.length && !a.fit) { T.err = L('เลือกอย่างน้อย 1 ข้อในสไตล์ / ที่ใส่ / ทรง', 'Pick at least one style, occasion or fit'); return tasteRender(); }
   const tok = A.idToken || (window.liff && liff.getIDToken && liff.getIDToken()) || '';
   T.busy = true; tasteRender();
   ckPost('recoPrefsSave', { idToken: tok, answers: a }).then(j => {
@@ -482,7 +501,8 @@ const tasteCard = () => (tasteNeeded() && !RECO.demo) ? '<button class="tqcard" 
 (function tasteStyle() {
   const css = '#rtaste{position:fixed;inset:0;z-index:80}#rtaste .tqbg{position:absolute;inset:0;background:rgba(20,10,12,.45)}' +
     '#rtaste .tqbox{position:absolute;left:0;right:0;bottom:0;max-height:92vh;background:#fff;border-radius:22px 22px 0 0;display:flex;flex-direction:column;max-width:560px;margin:0 auto}' +
-    '#rtaste .tqhead{padding:18px 18px 8px;display:flex;flex-direction:column;gap:4px}#rtaste .tqhead b{font-size:18px}#rtaste .tqhead small{color:var(--mut);font-size:13px}' +
+    '#rtaste .tqtop{display:grid;grid-template-columns:44px 1fr auto;align-items:center;padding:12px 14px 6px}#rtaste .tqback{border:0;background:none;font-size:28px;line-height:1;color:#841132}#rtaste .tqcount{text-align:center;font-size:13px;color:var(--mut);font-weight:600}#rtaste .tqx{border:0;background:none;color:var(--mut);font-size:13px}' +
+    '#rtaste .tqbar{height:6px;margin:0 18px;background:#f3e7e3;border-radius:9px;overflow:hidden}#rtaste .tqbar i{display:block;height:100%;background:#841132;border-radius:9px;transition:width .3s}#rtaste .tqintro{margin:12px 18px 0;font-size:13px;color:var(--mut)}#rtaste .tqbody{min-height:250px}#rtaste .tqsec b{font-size:20px}#rtaste .tqsave.ghost{background:#fff;color:#841132;border:1px solid #841132}' +
     '#rtaste .tqbody{overflow:auto;padding:0 18px 8px}#rtaste .tqsec{padding:12px 0;border-top:1px solid #f0e6e2}#rtaste .tqsec b{font-size:15px}#rtaste .tqsec small{display:block;color:var(--mut);font-size:12px;margin-top:2px}' +
     '#rtaste .tqrow{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}#rtaste .tqrow button{border:1px solid #d9cbc5;background:#fff;border-radius:999px;padding:8px 14px;font-size:14px}#rtaste .tqrow button.on{background:#841132;border-color:#841132;color:#fff}' +
     '#rtaste .tqfoot{padding:10px 18px calc(14px + env(safe-area-inset-bottom));border-top:1px solid #f0e6e2;display:flex;flex-direction:column;gap:6px}#rtaste .tqsave{border:0;border-radius:999px;background:#841132;color:#fff;font-weight:700;font-size:16px;padding:13px}#rtaste .tqsave[disabled]{opacity:.6}' +
