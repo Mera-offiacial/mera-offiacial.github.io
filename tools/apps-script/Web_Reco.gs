@@ -12,6 +12,7 @@
  *  - reco        (LINE)    ส่งข้อมูลความชอบของลูกค้าคนนี้ให้หน้าเว็บ ใช้เรียงสินค้า
  *                          prefs = หมวด/งบ/ไซซ์ ที่ตอบใน LINE OA (แท็บ Members)
  *                          items = สินค้าที่เคยดู/กดซื้อ/จอง/ซื้อ/ตอบดีลใน LINE พร้อมแต้ม (ค่าลบ = ไม่ชอบ)
+ *  - recoPrefsSave (LINE) บันทึกคำตอบความชอบตอนสมัครบนเว็บ (หมวด/งบ/ไซซ์ ถ้ายังไม่เคยตอบใน LINE OA + สไตล์/โอกาส/ทรง) ลงแท็บ Members
  *  - recoPublic  (สาธารณะ) สินค้ายอดนิยม (ไม่นับบัญชีทีมงาน) + ป้ายสไตล์/ทรง/โอกาสใช้งาน + รูปตารางไซซ์ (Size Chart Image = ลำดับรูป) จากแท็บ Product Details
  *  หน้าเว็บเป็นคนคิดคะแนนและเรียงเอง (ข้อมูลสินค้าอยู่ที่หน้าเว็บแล้ว) ไฟล์นี้แค่สรุปพฤติกรรม
  *
@@ -46,6 +47,16 @@ const RECO = {
   MAX_ITEMS: 60,        // ส่งให้หน้าเว็บสูงสุดกี่รายการต่อคน
   CACHE_TTL: 21600,     // 6 ชม. (Trigger ทำใหม่ทุกชั่วโมง)
   TAG_COLS: ['Occasion', 'Style', 'Size Group', 'Size Chart Image'],
+  // คำถามความชอบ (หน้าเว็บถามครั้งแรกตอนสมัคร) · 3 ข้อแรก = ข้อเดียวกับ waiting list ใน LINE OA (ถามเฉพาะคนที่ยังไม่ได้ตอบ)
+  Q: {
+    categories: ['เสื้อ', 'กระโปรง', 'กางเกง', 'กระเป๋า', 'รองเท้า', 'เครื่องประดับ'],
+    budgets: ['<300', '300-500', '501-700', '701+'],
+    sizes: ['XS', 'S', 'M', 'L', 'XL', '2XL+'],
+    styles: ['มินิมอล / เบสิก', 'เกาหลี', 'ญี่ปุ่น', 'Y2K', 'สตรีท', 'วินเทจ / เรโทร', 'สวีท / น่ารัก', 'เรียบหรู', 'โบฮีเมียน / ทะเล', 'สปอร์ตี้', 'ร็อค / กรันจ์'],
+    occasions: ['ทำงาน', 'เที่ยว', 'ใส่ทุกวัน', 'ออกงาน'],
+    fits: ['พอดีตัว', 'หลวมสบาย / Oversize', 'ได้หมด'],
+  },
+  PREF_COLS: ['Style Pref', 'Occasion Pref', 'Fit Pref', 'Taste Answered At'],
 };
 
 // ต่อเข้ากับ webRoute_ ของ Web_Order.gs อัตโนมัติ: คำสั่ง reco / recoPublic มาที่ไฟล์นี้ · คำสั่งอื่นไปที่เดิม
@@ -61,6 +72,7 @@ function webRecoRoute_(b) {
   switch (b && b.action) {
     case 'reco': return recoApi_(b);
     case 'recoPublic': return recoPublicApi_();
+    case 'recoPrefsSave': return recoPrefsSaveApi_(b);
     default: return null;
   }
 }
@@ -79,7 +91,7 @@ function recoApi_(b) {
     const again = cache.get('reco_u_' + who.userId);
     prof = again ? JSON.parse(again) : { items: [], bought: [] };
   }
-  return { ok: true, v: 1, prefs: recoPrefsOf_(who.userId), items: prof.items || [], bought: prof.bought || [] };
+  return { ok: true, v: 1, prefs: recoPrefsOf_(who.userId), items: prof.items || [], bought: prof.bought || [], questions: RECO.Q };
 }
 
 function recoPublicApi_() {
@@ -94,9 +106,59 @@ function recoPublicApi_() {
 /** หมวด / งบ / ไซซ์ ล่าสุดจาก Members (อ่านสด ลูกค้าเพิ่งตอบก็เห็นทันที) */
 function recoPrefsOf_(uid) {
   const m = recoMembers_().find(r => r['LINE User ID'] === uid);
-  if (!m) return { categories: [], budget: '', size: '' };
-  const cats = String(m['Category'] || '').split(/\s*,\s*/).map(s => s.trim()).filter(s => s && s !== 'ทุกหมวด');
-  return { categories: cats, budget: String(m['Budget (฿)'] || '').trim(), size: String(m['Size'] || '').trim().replace(/^-$/, '') };
+  if (!m) return { categories: [], budget: '', size: '', styles: [], occasions: [], fit: '', answered: { line: false, taste: false } };
+  const list = v => String(v || '').split(/\s*,\s*/).map(s => s.trim()).filter(Boolean);
+  const rawCat = String(m['Category'] || '').trim();
+  return {
+    categories: list(rawCat).filter(s => s !== 'ทุกหมวด'), budget: String(m['Budget (฿)'] || '').trim(), size: String(m['Size'] || '').trim().replace(/^-$/, ''),
+    styles: list(m['Style Pref']), occasions: list(m['Occasion Pref']), fit: String(m['Fit Pref'] || '').trim(),
+    // line = ตอบ waiting list ใน LINE OA แล้ว (หมวด + งบ + ไซซ์) · taste = ตอบคำถามความชอบบนเว็บแล้ว
+    answered: { line: !!(rawCat && m['Budget (฿)'] && String(m['Size'] || '').trim()), taste: !!m['Taste Answered At'] },
+  };
+}
+
+/** บันทึกคำตอบความชอบจากหน้าเว็บ → แท็บ Members (แถวของลูกค้าคนนี้)
+ *  หมวด/งบ/ไซซ์: เขียนเฉพาะช่องที่ยังว่าง (ไม่ทับคำตอบใน LINE OA) · สไตล์/โอกาส/ทรง: คอลัมน์ใหม่ (สร้างให้เองถ้ายังไม่มี) */
+function recoPrefsSaveApi_(b) {
+  const who = webAuth_(b);
+  const a = b.answers || {}, Q = RECO.Q;
+  const pick = (v, opts, max) => (Array.isArray(v) ? v : String(v || '').split(/\s*,\s*/)).map(x => String(x).trim()).filter(x => opts.indexOf(x) >= 0).slice(0, max || 20);
+  const one = (v, opts) => opts.indexOf(String(v || '').trim()) >= 0 ? String(v).trim() : '';
+  const out = {};
+  const cats = String(a.categories) === 'ทุกหมวด' || (Array.isArray(a.categories) && a.categories.indexOf('ทุกหมวด') >= 0) ? ['ทุกหมวด'] : pick(a.categories, Q.categories);
+  if (cats.length) out['Category'] = cats.join(', ');
+  if (one(a.budget, Q.budgets)) out['Budget (฿)'] = one(a.budget, Q.budgets);
+  if (one(a.size, Q.sizes) || a.size === '-') out['Size'] = a.size === '-' ? '-' : one(a.size, Q.sizes);
+  const st = pick(a.styles, Q.styles, 3), oc = pick(a.occasions, Q.occasions), ft = one(a.fit, Q.fits);
+  if (st.length) out['Style Pref'] = st.join(', ');
+  if (oc.length) out['Occasion Pref'] = oc.join(', ');
+  if (ft) out['Fit Pref'] = ft;
+  out['Taste Answered At'] = new Date();
+  const lock = LockService.getScriptLock(); lock.waitLock(20000);
+  try {
+    const sh = SpreadsheetApp.openById(recoProp_('RECO_KPI_SHEET_ID', RECO.KPI_SHEET_ID)).getSheetByName('Members');
+    const HR = 4;
+    let heads = sh.getRange(HR, 1, 1, sh.getLastColumn()).getValues()[0].map(h => String(h).trim());
+    const need = Object.keys(out).filter(h => heads.indexOf(h) < 0);
+    if (need.length) {
+      if (sh.getMaxColumns() < heads.length + need.length) sh.insertColumnsAfter(sh.getMaxColumns(), heads.length + need.length - sh.getMaxColumns());
+      sh.getRange(HR, heads.length + 1, 1, need.length).setValues([need]);
+      heads = heads.concat(need);
+    }
+    const uc = heads.indexOf('LINE User ID') + 1;
+    if (!uc || sh.getLastRow() <= HR) throw webErr_('NOT_MEMBER', 'ยังไม่พบข้อมูลสมาชิก กรุณาสมัครสมาชิกก่อน');
+    const ids = sh.getRange(HR + 1, uc, sh.getLastRow() - HR, 1).getValues();
+    let row = 0; ids.forEach((x, i) => { if (!row && String(x[0]).trim() === who.userId) row = HR + 1 + i; });
+    if (!row) throw webErr_('NOT_MEMBER', 'ยังไม่พบข้อมูลสมาชิก กรุณาสมัครสมาชิกก่อน');
+    const cur = sh.getRange(row, 1, 1, heads.length).getValues()[0];
+    Object.keys(out).forEach(h => {
+      const c = heads.indexOf(h);
+      if (['Category', 'Budget (฿)', 'Size'].indexOf(h) >= 0 && String(cur[c] || '').trim()) return;   // มีคำตอบจาก LINE OA แล้ว ไม่ทับ
+      sh.getRange(row, c + 1).setValue(out[h]);
+    });
+  } finally { lock.releaseLock(); }
+  recoMembers_.cache = null;
+  return { ok: true, prefs: recoPrefsOf_(who.userId) };
 }
 
 /* ---------------- คำนวณ (Trigger ทุกชั่วโมง) ---------------- */

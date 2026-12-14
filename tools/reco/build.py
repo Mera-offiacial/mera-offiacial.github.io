@@ -30,7 +30,7 @@ rep("const list = rankList(PRODUCTS.filter(p => S.cat === 'all' || p.cat === S.c
 rep("'<section id=\"z-shop\" class=\"sec\" style=\"padding-top:12px\"><div class=\"sec-h\"><h2>' + L('สินค้าทั้งหมด', 'All products') + '</h2><small>' + L(PRODUCTS.length + ' สินค้า · ' + BRANDS.length + ' แบรนด์', PRODUCTS.length + ' products · ' + BRANDS.length + ' brands') + '</small></div>'",
     "'<section id=\"z-shop\" class=\"sec\" style=\"padding-top:12px\"><div class=\"sec-h\"><h2>' + L('สินค้าทั้งหมด', 'All products') + '</h2><small>' + (recoPersonal() ? L('เรียงตามที่คุณน่าจะชอบ', 'Sorted for you') : L(PRODUCTS.length + ' สินค้า · ' + BRANDS.length + ' แบรนด์', PRODUCTS.length + ' products · ' + BRANDS.length + ' brands')) + '</small></div>'")
 rep("    cats.map(c => '<button class=\"' + (S.cat === c ? 'on' : '') + '\" data-a=\"cat\" data-v=\"' + esc(c) + '\">' + esc(catName(c)) + '</button>').join('') + '</div>' +\n    '<div class=\"hscroll\" data-k=\"brands\"",
-    "    cats.map(c => '<button class=\"' + (S.cat === c ? 'on' : '') + '\" data-a=\"cat\" data-v=\"' + esc(c) + '\">' + esc(catName(c)) + '</button>').join('') + '</div>' + tagBar(PRODUCTS.filter(p => S.cat === 'all' || p.cat === S.cat)) +\n    '<div class=\"hscroll\" data-k=\"brands\"")
+    "    cats.map(c => '<button class=\"' + (S.cat === c ? 'on' : '') + '\" data-a=\"cat\" data-v=\"' + esc(c) + '\">' + esc(catName(c)) + '</button>').join('') + '</div>' + tasteCard() + tagBar(PRODUCTS.filter(p => S.cat === 'all' || p.cat === S.cat)) +\n    '<div class=\"hscroll\" data-k=\"brands\"")
 
 # 4) การ์ดสินค้า: ป้ายเล็กใต้ชื่อ
 rep("'<span class=\"pn\">' + esc(p.name) + '</span><span class=\"ps\">' + esc([b.name, sizes.length ? sizes.join('/') : (colors.length > 1 ? colors.length + L(' สี', ' colours') : '')].filter(Boolean).join(' · ')) + '</span>' +",
@@ -82,6 +82,7 @@ rep("  h += '<p style=\"text-align:center;font-size:11px;color:var(--mut);margin
 rep("    case 'cat': S.cat = v; return render();",
     "    case 'cat': S.cat = v; return render();\n"
     "    case 'guestJoin': return guestJoin();\n"
+    "    case 'tasteOpen': return tasteOpen();\n"
     "    case 'szimg': { const p = PRODUCTS.find(x => x.id === id); if (!p) return; const keep = S.sel[id]; S.sel[id] = {}; const base = resolve(p, false).gal; S.sel[id] = keep; const cur = resolve(p, false).gal; let ix = cur.indexOf(base[+v - 1]); if (ix < 0) ix = +v - 1; S.sheet = null; renderOverlay(); const tr = document.querySelector('.pgal .gtrack'); if (tr) tr.scrollTo({ left: ix * tr.clientWidth, behavior: 'smooth' }); window.scrollTo({ top: 0, behavior: 'smooth' }); return; }\n"
     "    case 'otag': { if (S.tag === v && S.view === 'home') { S.tag = ''; return render(); } S.tag = v; tasteTag(v); if (S.view !== 'home') { S.stack = []; S.view = 'home'; S.params = {}; } render(); return scrollToId('z-shop'); }")
 rep("case 'wish': toggleWish(id); return render();", "case 'wish': toggleWish(id); if (WISH[id] != null) tasteAdd(id, 2); return render();")
