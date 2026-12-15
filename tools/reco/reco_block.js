@@ -13,7 +13,7 @@ try { const c = JSON.parse(localStorage.getItem(RECO_PUB_KEY) || 'null'); if (c 
 try { const c = JSON.parse(localStorage.getItem(RECO_ME_KEY) || 'null'); if (c && c.prof) RECO.prof = c.prof, RECO.profSub = c.sub; } catch (_) {}
 
 const recoDecay = (w, t) => t ? w * Math.pow(0.5, Math.max(0, Date.now() - t) / (30 * 864e5)) : w;
-function tasteSave() { RECO.ver++; try { localStorage.setItem(TASTE_KEY, JSON.stringify(TASTE)); } catch (_) {} }
+function tasteSave() { RECO.ver++; if (RECO.sim) return; try { localStorage.setItem(TASTE_KEY, JSON.stringify(TASTE)); } catch (_) {} }
 // สินค้าที่ลูกค้าสนใจในเครื่องนี้: ดู +1 · หัวใจ +2 · ใส่ตะกร้า/ซื้อ +3
 function tasteAdd(id, w) {
   if (!id || !PRODUCTS.some(p => p.id === id)) return;
@@ -293,7 +293,7 @@ function loadRecoPublic() {
   }).catch(() => {});
 }
 function loadReco() {
-  if (!A.idToken) return;
+  if (!A.idToken || RECO.sim) return;
   try { if (sessionStorage.getItem('mera-join') === '1' && !isLoggedIn()) setTimeout(guestJoin, 400); } catch (_) {}
   if (RECO.profSub && A.sub && RECO.profSub !== A.sub) { RECO.prof = null; RECO.ver++; }
   ckPost('reco', { idToken: A.idToken }).then(j => {
@@ -383,12 +383,14 @@ if (RECO.demo) {
 /* ---------- ยังไม่เป็นสมาชิก: เห็นสินค้า 8 ชิ้นแรก (ขายดี) · ที่เหลือเบลอ + ปุ่มสมัครสมาชิก (ขั้นตอนเดียวกับตอนจองดีล/สั่งซื้อ) ---------- */
 const GUEST_LIMIT = 8, FULL_KEY = 'mera-full';
 const isLoggedIn = () => {
+  if (RECO.sim) return !RECO.sim.guest;                            // โหมดจำลอง
   if ((readMember() || {}).sub) return true;                       // สมัครผ่านหน้าแรกแบบเดิม
   try { if (localStorage.getItem(FULL_KEY) === '1') return true; } catch (_) {}   // สมัคร/ยืนยันสมาชิกผ่านปุ่มนี้แล้ว
   const pf = RECO.prof && RECO.prof.prefs;                          // ล็อกอินแล้วและเคยตอบคำถามสมาชิก
   return !!(A.sub && pf && ((pf.categories || []).length || pf.budget || pf.size));
 };
 function guestJoin() {
+  if (RECO.sim) return simJoin();
   const done = () => { try { localStorage.setItem(FULL_KEY, '1'); sessionStorage.removeItem('mera-join'); sessionStorage.setItem('mera-ask-taste', '1'); } catch (_) {} loadReco(); render(); };
   try { sessionStorage.setItem('mera-join', '1'); } catch (_) {}   // กลับจากหน้าล็อกอิน LINE แล้วทำต่อให้เอง (ตอบคำถามสมาชิก)
   if (window.MeraCheckout && MeraCheckout.requireMember) return MeraCheckout.requireMember(done);
@@ -423,14 +425,15 @@ const TQ_DEF = {
 };
 const TASTE_SKIP = 'mera-taste-skip';
 const tasteQ = () => (RECO.questions && RECO.questions.styles) ? RECO.questions : TQ_DEF;
-const tasteNeeded = () => { const pf = RECO.prof && RECO.prof.prefs; return !!(A.sub || A.idToken) && !!pf && pf.answered && !pf.answered.taste; };
+const tasteNeeded = () => RECO.sim ? !!RECO.sim.needTaste : tasteNeededReal();
+const tasteNeededReal = () => { const pf = RECO.prof && RECO.prof.prefs; return !!(A.sub || A.idToken) && !!pf && pf.answered && !pf.answered.taste; };
 const tasteSkipped = () => { try { return localStorage.getItem(TASTE_SKIP) === '1'; } catch (_) { return false; } };
 function tasteOpen() {
   const pf = (RECO.prof && RECO.prof.prefs) || {};
   RECO.tq = { needLine: !(pf.answered && pf.answered.line), a: { categories: (pf.categories || []).slice(), budget: pf.budget || '', size: pf.size || '', styles: (pf.styles || []).slice(), occasions: (pf.occasions || []).slice(), fit: pf.fit || '' }, err: '', busy: false };
   tasteRender();
 }
-function tasteClose(skip) { if (skip) { try { localStorage.setItem(TASTE_SKIP, '1'); } catch (_) {} } RECO.tq = null; const el = document.getElementById('rtaste'); if (el) el.remove(); render(); }
+function tasteClose(skip) { if (skip && !RECO.sim) { try { localStorage.setItem(TASTE_SKIP, '1'); } catch (_) {} } RECO.tq = null; const el = document.getElementById('rtaste'); if (el) el.remove(); render(); }
 // ทีละข้อ + "ข้อ n จาก N" + แถบความคืบหน้า · ข้อที่เลือกได้ข้อเดียวไปข้อถัดไปเองทันที
 function tasteSteps() {
   const Q = tasteQ(), T = RECO.tq, st = [];
@@ -487,6 +490,13 @@ function tasteRender() {
 }
 function tastePost() {
   const T = RECO.tq, a = T.a;
+  if (RECO.sim) {   // จำลอง: ไม่ส่งไปหลังบ้าน ใช้คำตอบเรียงสินค้าในหน้านี้เท่านั้น
+    const pf = Object.assign({}, RECO.prof.prefs, { styles: a.styles, occasions: a.occasions, fit: a.fit, answered: { line: true, taste: true } });
+    if (T.needLine) Object.assign(pf, { categories: a.categories, budget: a.budget, size: a.size });
+    RECO.prof.prefs = pf; RECO.sim.needTaste = false; RECO.ver++; tasteClose(false); simPanel(); scrollToId('z-shop');
+    if (typeof toast === 'function') toast(L('จำลอง: เรียงสินค้าตามคำตอบแล้ว (ไม่ได้บันทึกจริง)', 'Simulated: re-ranked, nothing saved'));
+    return;
+  }
   const tok = A.idToken || (window.liff && liff.getIDToken && liff.getIDToken()) || '';
   T.busy = true; tasteRender();
   ckPost('recoPrefsSave', { idToken: tok, answers: a }).then(j => {
@@ -510,3 +520,56 @@ const tasteCard = () => (tasteNeeded() && !RECO.demo) ? '<button class="tqcard" 
     '.tqcard{display:flex;flex-direction:column;gap:2px;width:calc(100% - 32px);margin:12px 16px 0;text-align:left;border:1px dashed #841132;background:#FBF3F0;border-radius:14px;padding:12px 14px}.tqcard b{font-size:14px;color:#841132}.tqcard span{font-size:12px;color:var(--mut)}';
   const st = document.createElement('style'); st.textContent = css; document.head.appendChild(st);
 })();
+
+
+/* ---------- โหมดจำลองขั้นตอนลูกค้า (เปิดด้วย ?sim=1) ----------
+ * ใช้ดูหน้าเบลอ / หน้าสมัคร / คำถามความชอบ ซ้ำได้เรื่อย ๆ แม้เคยล็อกอินแล้ว
+ * ไม่บันทึกอะไรลงชีตหรือเครื่อง · ปิดแท็บหรือเปิดลิงก์ปกติ = กลับเป็นปกติ */
+RECO.sim = /[?&]sim=1/.test(location.search) ? { guest: true, needTaste: false, step: 'guest' } : null;
+const SIM_EMPTY = () => ({ categories: [], budget: '', size: '', styles: [], occasions: [], fit: '', answered: { line: false, taste: false } });
+const SIM_LINE = () => Object.assign(SIM_EMPTY(), { categories: ['เสื้อ', 'กระโปรง'], budget: '300-500', size: 'M', answered: { line: true, taste: false } });
+function simSet(step) {
+  const S2 = RECO.sim; S2.step = step; RECO.tq = null; const q = document.getElementById('rtaste'); if (q) q.remove(); simJoinClose();
+  TASTE = {};
+  if (step === 'guest') { S2.guest = true; S2.needTaste = false; RECO.prof = null; }
+  if (step === 'new') { S2.guest = false; S2.needTaste = true; RECO.prof = { prefs: SIM_EMPTY(), items: [], bought: [] }; }
+  if (step === 'line') { S2.guest = false; S2.needTaste = true; RECO.prof = { prefs: SIM_LINE(), items: [], bought: [] }; }
+  if (step === 'card') { S2.guest = false; S2.needTaste = true; RECO.prof = { prefs: SIM_LINE(), items: [], bought: [] }; }
+  RECO.ver++; render(); simPanel();
+  if (step === 'new' || step === 'line') setTimeout(tasteOpen, 250);
+  if (step === 'guest' || step === 'card') setTimeout(() => scrollToId('z-shop'), 200);
+}
+function simJoin() {
+  let el = document.getElementById('rsimjoin'); if (!el) { el = document.createElement('div'); el.id = 'rsimjoin'; document.body.appendChild(el); }
+  el.innerHTML = '<div class="sjbg"></div><div class="sjbox"><b>' + L('(จำลอง) ขั้นตอนสมัคร Mera Member', '(Sim) Mera Member sign-up') + '</b>' +
+    '<p>' + L('ของจริงตรงนี้ลูกค้าจะ: 1) ล็อกอินด้วย LINE  2) ตอบ 6 ข้อของสมาชิก (อายุ เพศ อาชีพ รายได้ พื้นที่ งบแฟชั่น) + ยอมรับนโยบาย', 'Real flow: LINE login, then the 6 member questions + policy') + '</p>' +
+    '<button data-sj="new">' + L('สมัครเสร็จ → ลูกค้าที่ยังไม่เคยตอบใน LINE OA', 'Done → never answered in LINE OA') + '</button>' +
+    '<button data-sj="line" class="alt">' + L('สมัครเสร็จ → ลูกค้าที่ตอบใน LINE OA แล้ว', 'Done → already answered in LINE OA') + '</button>' +
+    '<button data-sj="x" class="txt">' + L('ปิด', 'Close') + '</button></div>';
+  el.onclick = e => { const b = e.target.closest('[data-sj]'); if (!b) return; const k = b.getAttribute('data-sj'); simJoinClose(); if (k !== 'x') simSet(k); };
+}
+function simJoinClose() { const el = document.getElementById('rsimjoin'); if (el) el.remove(); }
+function simPanel() {
+  if (!RECO.sim) return;
+  let el = document.getElementById('rsim');
+  if (!el) { el = document.createElement('div'); el.id = 'rsim'; document.body.appendChild(el);
+    el.addEventListener('click', e => { const b = e.target.closest('[data-rs]'); if (!b) return; e.preventDefault(); e.stopPropagation();
+      const k = b.getAttribute('data-rs'); if (k === 'open') { el.classList.toggle('open'); return; } el.classList.remove('open'); simSet(k); }, true); }
+  const cur = RECO.sim.step, btn = (k, t) => '<button data-rs="' + k + '" class="' + (cur === k ? 'on' : '') + '">' + t + '</button>';
+  el.innerHTML = '<button class="rstog" data-rs="open">🧪 ' + L('จำลองขั้นตอนลูกค้า', 'Simulate flow') + '</button><div class="rsbody">' +
+    btn('guest', L('1. ยังไม่ล็อกอิน (เห็น 8 ชิ้น + เบลอ)', '1. Guest (8 items + blur)')) +
+    btn('new', L('2. สมัครแล้ว · ยังไม่เคยตอบใน LINE (คำถาม 6 ข้อ)', '2. New member (6 questions)')) +
+    btn('line', L('3. สมัครแล้ว · ตอบใน LINE แล้ว (คำถาม 3 ข้อ)', '3. LINE-answered (3 questions)')) +
+    btn('card', L('4. กด "ไว้ทีหลัง" แล้ว (การ์ดชวนตอบ)', '4. Skipped (reminder card)')) +
+    '<small>' + L('โหมดจำลอง: ไม่บันทึกอะไรจริง · เปิด meraofficial.co/staging-reco/ แบบไม่มี ?sim=1 = กลับเป็นปกติ', 'Simulation only: nothing is saved') + '</small></div>';
+}
+if (RECO.sim) {
+  const css = '#rsim{position:fixed;left:50%;transform:translateX(-50%);bottom:76px;z-index:90;width:min(500px,94vw)}' +
+    '#rsim .rstog{display:block;margin:0 auto;background:#1f1a1b;color:#fff;border:0;border-radius:999px;padding:9px 16px;font-size:13px;box-shadow:0 4px 14px rgba(0,0,0,.25)}' +
+    '#rsim .rsbody{display:none;margin-top:8px;background:#fff;border-radius:16px;padding:10px;box-shadow:0 8px 30px rgba(0,0,0,.25)}#rsim.open .rsbody{display:flex;flex-direction:column;gap:6px}' +
+    '#rsim .rsbody button{text-align:left;border:1px solid #d9cbc5;background:#fff;border-radius:12px;padding:10px 12px;font-size:13px}#rsim .rsbody button.on{border-color:#841132;color:#841132;font-weight:700}#rsim small{color:var(--mut);font-size:11px;padding:2px 4px}' +
+    'body:has(#rsimjoin) #rsim,body:has(#rtaste) #rsim{display:none}#rsimjoin{position:fixed;inset:0;z-index:85}#rsimjoin .sjbg{position:absolute;inset:0;background:rgba(20,10,12,.45)}#rsimjoin .sjbox{position:absolute;left:0;right:0;bottom:0;max-width:560px;margin:0 auto;background:#fff;border-radius:22px 22px 0 0;padding:20px 18px calc(18px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:10px}' +
+    '#rsimjoin b{font-size:17px}#rsimjoin p{margin:0;font-size:13px;color:var(--mut);line-height:1.5}#rsimjoin button{border:0;border-radius:999px;background:#841132;color:#fff;font-weight:700;font-size:15px;padding:12px}#rsimjoin button.alt{background:#fff;color:#841132;border:1px solid #841132}#rsimjoin button.txt{background:none;color:var(--mut);font-weight:400;font-size:13px}';
+  const st = document.createElement('style'); st.textContent = css; document.head.appendChild(st);
+  setTimeout(() => { simPanel(); RECO.ver++; render(); }, 300);
+}
