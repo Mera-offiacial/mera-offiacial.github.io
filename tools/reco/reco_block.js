@@ -507,7 +507,15 @@ function tastePost() {
   }).catch(() => { T.busy = false; T.err = L('บันทึกไม่สำเร็จ ลองอีกครั้ง', 'Could not save, please try again'); tasteRender(); });
 }
 // การ์ดเล็กเหนือสินค้าทั้งหมด สำหรับสมาชิกที่ยังไม่ได้ตอบ (เช่น สมัครตอนสั่งซื้อ)
-const tasteCard = () => (tasteNeeded() && !RECO.demo) ? '<button class="tqcard" data-a="tasteOpen"><b>' + L('ให้ Mera เลือกสินค้าให้ตรงใจขึ้น', 'Get better picks') + '</b><span>' + L('ตอบสั้น ๆ ว่าชอบแบบไหน เพื่อให้ Mera ช่วยเลือกสินค้าที่ตรงกับคุณมากขึ้น', 'Tell us what you like so Mera can pick better') + ' ›</span></button>' : '';
+// ปุ่มลอยมุมขวาล่าง: ไอคอนประกาย ✦ + กล่องข้อความสีชมพู · กด × = ย่อเหลือแค่ไอคอน (ยังกดได้)
+const FAB_MIN = 'mera-fab-min';
+const fabMin = () => { try { return sessionStorage.getItem(FAB_MIN) === '1'; } catch (_) { return false; } };
+function tasteFabMin() { try { sessionStorage.setItem(FAB_MIN, '1'); } catch (_) {} render(); }
+const IC_SPARK = '<svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true"><path d="M12 2.5c.6 4.6 2.9 6.9 7.5 7.5-4.6.6-6.9 2.9-7.5 7.5-.6-4.6-2.9-6.9-7.5-7.5 4.6-.6 6.9-2.9 7.5-7.5z" fill="#841132"/><path d="M19 15.5c.25 1.9 1.1 2.75 3 3-1.9.25-2.75 1.1-3 3-.25-1.9-1.1-2.75-3-3 1.9-.25 2.75-1.1 3-3z" fill="#E8798A"/></svg>';
+const tasteCard = () => (tasteNeeded() && !RECO.demo) ? '<div class="tqfab' + (fabMin() ? ' min' : '') + '">' +
+  (fabMin() ? '' : '<div class="tqbub"><button class="tqbx" data-a="tasteFabMin" aria-label="' + L('ย่อ', 'Minimise') + '">×</button>' +
+    '<button class="tqbt" data-a="tasteOpen"><b>' + L('ให้ Mera ช่วยเลือกให้ไหม?', 'Let Mera pick for you?') + '</b><span>' + L('บอกหน่อยว่าชอบแบบไหน เดี๋ยวเลือกที่ใช่ให้', 'Tell us your style, we\'ll find your picks') + ' 💕</span></button></div>') +
+  '<button class="tqav" data-a="tasteOpen" aria-label="' + L('ให้ Mera ช่วยเลือกสินค้า', 'Let Mera pick') + '">' + IC_SPARK + '</button></div>' : '';
 (function tasteStyle() {
   const css = '#rtaste{position:fixed;inset:0;z-index:80}#rtaste .tqbg{position:absolute;inset:0;background:rgba(20,10,12,.45)}' +
     '#rtaste .tqbox{position:absolute;left:0;right:0;bottom:0;max-height:92vh;background:#fff;border-radius:22px 22px 0 0;display:flex;flex-direction:column;max-width:560px;margin:0 auto}' +
@@ -517,7 +525,15 @@ const tasteCard = () => (tasteNeeded() && !RECO.demo) ? '<button class="tqcard" 
     '#rtaste .tqrow{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}#rtaste .tqrow button{border:1px solid #d9cbc5;background:#fff;border-radius:999px;padding:8px 14px;font-size:14px}#rtaste .tqrow button.on{background:#841132;border-color:#841132;color:#fff}' +
     '#rtaste .tqfoot{padding:10px 18px calc(14px + env(safe-area-inset-bottom));border-top:1px solid #f0e6e2;display:flex;flex-direction:column;gap:6px}#rtaste .tqsave{border:0;border-radius:999px;background:#841132;color:#fff;font-weight:700;font-size:16px;padding:13px}#rtaste .tqsave[disabled]{opacity:.6}' +
     '#rtaste .tqskip{border:0;background:none;color:var(--mut);font-size:13px;padding:6px}#rtaste .tqerr{color:#b3261e;font-size:13px;margin:0;text-align:center}' +
-    '.tqcard{display:flex;flex-direction:column;gap:2px;width:calc(100% - 32px);margin:12px 16px 0;text-align:left;border:1px dashed #841132;background:#FBF3F0;border-radius:14px;padding:12px 14px}.tqcard b{font-size:14px;color:#841132}.tqcard span{font-size:12px;color:var(--mut)}';
+    '.tqfab{position:fixed;right:12px;bottom:calc(86px + env(safe-area-inset-bottom));z-index:55;display:flex;align-items:flex-end;gap:6px;animation:tqpop .5s cubic-bezier(.3,1.6,.5,1) both}body:has(#rsim) .tqfab{bottom:calc(132px + env(safe-area-inset-bottom))}' +
+    '.tqbub{position:relative;max-width:212px;background:#FEBFC7;border-radius:18px 18px 6px 18px;padding:10px 14px 10px 12px;box-shadow:0 6px 18px rgba(132,17,50,.18);margin-bottom:22px}' +
+    '.tqbub:after{content:"";position:absolute;right:-7px;bottom:6px;border:8px solid transparent;border-left-color:#FEBFC7;border-right:0}' +
+    '.tqbt{display:flex;flex-direction:column;gap:2px;border:0;background:none;padding:0;text-align:left;color:#841132}.tqbt b{font-size:14px;line-height:1.3}.tqbt span{font-size:12px;line-height:1.35;color:#9b3a52}' +
+    '.tqbx{position:absolute;left:-8px;top:-8px;width:22px;height:22px;border-radius:50%;border:0;background:#fff;color:#841132;font-size:15px;line-height:20px;padding:0;box-shadow:0 2px 6px rgba(0,0,0,.15)}' +
+    '.tqav{position:relative;width:54px;height:54px;border-radius:50%;border:3px solid #FEBFC7;background:#FFFBED;display:grid;place-items:center;padding:0;box-shadow:0 6px 18px rgba(132,17,50,.22);animation:tqbob 2.6s ease-in-out 1s 3}' +
+    '.tqfab.min .tqav:after{content:"";position:absolute;top:2px;right:2px;width:11px;height:11px;border-radius:50%;background:#E8798A;border:2px solid #FFFBED}' +
+    '@keyframes tqpop{from{opacity:0;transform:translateY(16px) scale(.9)}to{opacity:1;transform:none}}@keyframes tqbob{0%,100%{transform:none}50%{transform:translateY(-5px) rotate(-6deg)}}' +
+    '@media (prefers-reduced-motion:reduce){.tqfab,.tqav{animation:none}}';
   const st = document.createElement('style'); st.textContent = css; document.head.appendChild(st);
 })();
 

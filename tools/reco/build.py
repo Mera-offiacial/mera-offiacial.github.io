@@ -83,6 +83,7 @@ rep("    case 'cat': S.cat = v; return render();",
     "    case 'cat': S.cat = v; return render();\n"
     "    case 'guestJoin': return guestJoin();\n"
     "    case 'tasteOpen': return tasteOpen();\n"
+    "    case 'tasteFabMin': return tasteFabMin();\n"
     "    case 'szimg': { const p = PRODUCTS.find(x => x.id === id); if (!p) return; const keep = S.sel[id]; S.sel[id] = {}; const base = resolve(p, false).gal; S.sel[id] = keep; const cur = resolve(p, false).gal; let ix = cur.indexOf(base[+v - 1]); if (ix < 0) ix = +v - 1; S.sheet = null; renderOverlay(); const tr = document.querySelector('.pgal .gtrack'); if (tr) tr.scrollTo({ left: ix * tr.clientWidth, behavior: 'smooth' }); window.scrollTo({ top: 0, behavior: 'smooth' }); return; }\n"
     "    case 'otag': { if (S.tag === v && S.view === 'home') { S.tag = ''; return render(); } S.tag = v; tasteTag(v); if (S.view !== 'home') { S.stack = []; S.view = 'home'; S.params = {}; } render(); return scrollToId('z-shop'); }")
 rep("case 'wish': toggleWish(id); return render();", "case 'wish': toggleWish(id); if (WISH[id] != null) tasteAdd(id, 2); return render();")
