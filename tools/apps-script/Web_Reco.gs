@@ -109,8 +109,16 @@ function recoPrefsOf_(uid) {
   if (!m) return { categories: [], budget: '', size: '', styles: [], occasions: [], fit: '', answered: { line: false, taste: false } };
   const list = v => String(v || '').split(/\s*,\s*/).map(s => s.trim()).filter(Boolean);
   const rawCat = String(m['Category'] || '').trim();
+  // งบต่อชิ้นยังว่าง → ใช้ "งบแฟชั่นต่อเดือน" จากคำถามสมาชิกแทน (แปลงเป็นช่วงงบต่อชิ้น)
+  const MONTHLY = { 'ต่ำกว่า 500': '<300', '500–1,000': '300-500', '1,001–3,000': '501-700', '3,000+': '701+' };
+  const ownBudget = String(m['Budget (฿)'] || '').trim();
+  const monthly = MONTHLY[String(m['Monthly Fashion Budget'] || '').trim()] || '';
+  // อาชีพ → ใบ้โอกาสที่ใส่ (น้ำหนักเบากว่าคำตอบตรง) · ใช้เฉพาะเมื่อยังไม่ได้ตอบ "ใส่ไปไหน"
+  const OCC_HINT = { 'พนักงานบริษัท': ['ทำงาน'], 'เจ้าของธุรกิจ': ['ทำงาน'], 'นักเรียน / นักศึกษา': ['ใส่ทุกวัน', 'เที่ยว'], 'Freelance': ['ใส่ทุกวัน'] };
+  const occHint = OCC_HINT[String(m['Occupation'] || '').trim()] || [];
   return {
-    categories: list(rawCat).filter(s => s !== 'ทุกหมวด'), budget: String(m['Budget (฿)'] || '').trim(), size: String(m['Size'] || '').trim().replace(/^-$/, ''),
+    categories: list(rawCat).filter(s => s !== 'ทุกหมวด'), budget: ownBudget || monthly, budgetSrc: ownBudget ? 'line' : (monthly ? 'monthly' : ''),
+    occHint: occHint, size: String(m['Size'] || '').trim().replace(/^-$/, ''),
     styles: list(m['Style Pref']), occasions: list(m['Occasion Pref']), fit: String(m['Fit Pref'] || '').trim(),
     // line = ตอบ waiting list ใน LINE OA แล้ว (หมวด + งบ + ไซซ์) · taste = ตอบคำถามความชอบบนเว็บแล้ว
     answered: { line: !!(rawCat && m['Budget (฿)'] && String(m['Size'] || '').trim()), taste: !!m['Taste Answered At'] },

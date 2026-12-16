@@ -247,7 +247,7 @@ function recoScore(p, A2) {
   s += clampN(A2.brand[p.brand], -8, 12) * 0.6;
   s += clampN(A2.prod[p.id], -10, 6) * 0.4;
   s += clampN(ptags(p).all.reduce((n, t) => n + (A2.tag[t] || 0), 0), -4, 6) * 0.5;
-  if (A2.prefs) { s += sizeFit(p, A2.prefs.size, A2); s += budgetFit(p, A2.prefs.budget); s += tastePrefFit(p, A2.prefs); }
+  if (A2.prefs) { s += sizeFit(p, A2.prefs.size, A2); s += budgetFit(p, A2.prefs.budget) * (A2.prefs.budgetSrc === 'monthly' ? 0.6 : 1); s += tastePrefFit(p, A2.prefs); }
   if (A2.pop[p.id] != null) s += (personal ? 2.5 : 8) * A2.pop[p.id];
   if (newAt(p)) s += personal ? 3 : 1.5;
   if (A2.bought[p.id]) s -= 6;
@@ -260,6 +260,7 @@ function tastePrefFit(p, pf) {
   const t = ptags(p); let s = 0;
   if ((pf.styles || []).length && t.sty.some(x => pf.styles.indexOf(x.slice(4)) >= 0)) s += 3;
   if ((pf.occasions || []).some(o => t.occ.indexOf(OCC_ANS[o]) >= 0)) s += 2;
+  else if (!(pf.occasions || []).length && (pf.occHint || []).some(o => t.occ.indexOf(OCC_ANS[o]) >= 0)) s += 1;   // ใบ้จากอาชีพ (เบากว่า)
   if (/oversize/i.test(pf.fit || '') && t.fit.indexOf('fit:over') >= 0) s += 2;
   if (pf.fit === 'พอดีตัว' && t.fit.indexOf('fit:over') >= 0) s -= 1;
   return s;
