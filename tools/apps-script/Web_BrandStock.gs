@@ -543,6 +543,8 @@ function bstDecide_(row) {
     const status = String(r[5]).trim(), done = String(r[8] || '').trim();
     if ((done && !/^ผิดพลาด/.test(done)) || (status !== 'Approved' && status !== 'Rejected')) return;
     let p; try { p = JSON.parse(r[10]); } catch (e) { sh.getRange(row, 9).setValue('ผิดพลาด: อ่าน Payload ไม่ได้'); return; }
+    // ทีมแก้ช่อง Brand ในแถวนี้ได้ (เช่น ส่งมาจากลิงก์ของแบรนด์อื่น) → ใช้ค่าในช่องนี้ ทั้งชีตสินค้า · รูปตามสี · การ์ด LINE
+    const rowBrand = String(r[2] || '').trim(); if (rowBrand) p.brand = rowBrand;
     const id = String(r[0]), note = String(r[6] || '').trim();
     let result, msg;
     if (status === 'Approved') {
