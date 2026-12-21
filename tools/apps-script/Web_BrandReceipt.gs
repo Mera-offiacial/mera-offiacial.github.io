@@ -4,9 +4,10 @@
  * ไฟล์ใหม่ในโปรเจกต์ Apps Script "Inventory + GB" (วางท้ายรายการ · ห้ามกดปุ่มเรียงไฟล์ A→Z)
  *
  * ติดตั้ง
- *   1. ใส่ Gemini API key (แบบเสียเงิน) ใน RC_KEY_PASTE → Save → Run rcSaveKey → ลบ key ให้เหลือ '' → Save
+ *   1. ใส่ Gemini API key ใน RC_KEY_PASTE → Save → Run rcSaveKey → ลบ key ให้เหลือ '' → Save
  *      ห้ามส่ง key ในแชต / เอกสาร / GitHub
- *   2. Run rcTestReal = ให้ AI อ่านใบเสร็จจริงใน Brand Payouts แล้วเทียบกับชีต (อ่านอย่างเดียว ไม่เขียนอะไร)
+ *   2. ช่วงใช้ key ฟรี (RC.FREE = true): Run rcTestSample = ให้ AI อ่านใบเสร็จสมมติ 6 รูป · ระบบกันไม่ให้ส่งรูปลูกค้าจริง
+ *      เปลี่ยนเป็น key แบบเสียเงินแล้ว: แก้ RC.FREE เป็น false → Save → Run rcTestReal = ให้ AI อ่านใบเสร็จจริงใน Brand Payouts แล้วเทียบกับชีต (อ่านอย่างเดียว ไม่เขียนอะไร)
  *   3. ผ่านแล้ว: Run rcSetup (สร้างแท็บ Receipt Reads) + เพิ่ม 1 บรรทัดใน webRoute_ (Web_Order.gs) ต่อจากบรรทัด Web_BrandNew:
  *        const rc = webBrandReceiptRoute_(b); if (rc) return rc;
  *      แล้ว Deploy → Manage deployments → Edit → New version (ห้ามกด New deployment)
@@ -27,6 +28,7 @@
 var RC_KEY_PASTE = '';   // ← วาง key ชั่วคราว แล้ว Run rcSaveKey แล้วลบออกให้เหลือ ''
 
 var RC = {
+  FREE: true,               // true = key ฟรี (Google นำข้อมูลไปพัฒนาสินค้าได้) → อ่านได้แค่รูปตัวอย่าง · false = key แบบเสียเงิน
   MODEL: 'gemini-3.1-flash-lite',
   API: 'https://generativelanguage.googleapis.com/v1beta/models/',
   TAB: 'Receipt Reads',
@@ -57,8 +59,32 @@ function rcSaveKey() {
 }
 function rcSetup() { rcSheet_(); console.log('พร้อมแล้ว: แท็บ ' + RC.TAB); }
 
+/* ทดสอบด้วยใบเสร็จสมมติ 6 รูป · ใช้ key ฟรีได้ · ไม่แตะชีต ไม่แจ้งใคร */
+var RC_SAMPLES = 'https://raw.githubusercontent.com/mera-offiacial/mera-offiacial.github.io/694f7f0d94bd65f866e6a58020dad3e976d3b96f/tools/apps-script/receipt-samples/';
+function rcTestSample() {
+  var want = [
+    ['s1', 'Flash มีส่วนลด', [['TH0112ABCD345E', 'Flash Express', 42]]],
+    ['s2', 'J&T 3 พัสดุในใบเดียว', [['820000000011', 'J&T Express', 28], ['820000000022', 'J&T Express', 35], ['820000000033', 'J&T Express', 49]]],
+    ['s3', 'EMS มีประกัน + กล่อง', [['EA123456789TH', 'ไปรษณีย์ไทย', 57]]],
+    ['s4', 'ภาพหน้าจอ SPX', [['SPXTH04567890123A', 'SPX Express', 38]]],
+    ['s5', 'บิลกาแฟ (ต้องไม่รับ)', []],
+    ['s6', 'Flash เอียง เบลอ มีเงา', [['TH0299ZYXW876V', 'Flash Express', 28]]]];
+  var ok = 0, sum = 0, str = function (a) { return a.length ? a.map(function (x) { return x.join(' · '); }).join(' | ') : 'ไม่ใช่ใบเสร็จ'; };
+  want.forEach(function (w, i) {
+    if (i) Utilities.sleep(5000);   // key ฟรีจำกัดจำนวนครั้งต่อนาที
+    try {
+      var t0 = Date.now(), blob = UrlFetchApp.fetch(RC_SAMPLES + w[0] + '.jpg').getBlob(), ai = rcAsk_('image/jpeg', Utilities.base64Encode(blob.getBytes()), rcModel_());
+      var got = rcClean_(ai.data).rows.map(function (p) { return [p.tracking, p.carrier, p.cost]; }), hit = str(got) === str(w[2]);
+      if (hit) ok++; sum += ai.tokens;
+      console.log((hit ? '✓ ' : '✗ ') + w[1] + '\n  AI:   ' + str(got) + (hit ? '' : '\n  จริง: ' + str(w[2])) + '\n  ' + (Date.now() - t0) + ' ms');
+    } catch (e) { console.log('✗ ' + w[1] + ' → ผิดพลาด: ' + e.message); }
+  });
+  console.log('ถูก ' + ok + ' จาก ' + want.length + ' รูป · รวม ' + sum + ' tokens · รุ่น ' + rcModel_());
+}
+
 /* ทดสอบกับใบเสร็จจริงใน Brand Payouts · อ่านอย่างเดียว ไม่เขียนชีต ไม่แจ้งใคร */
 function rcTestReal() {
+  if (RC.FREE) { console.log('ยังใช้ key ฟรีอยู่ จึงไม่ส่งใบเสร็จที่มีข้อมูลลูกค้าจริง · ใช้ rcTestSample แทน'); return; }
   var sh = webSS_().getSheetByName('Brand Payouts'), H = webHeads_(sh), ix = function (n) { return H.indexOf(n); }, n = 0, sum = 0;
   sh.getRange(2, 1, Math.max(sh.getLastRow() - 1, 1), H.length).getDisplayValues().forEach(function (r) {
     var m = String(r[ix('Shipping Receipt URL')] || '').match(/[-\w]{25,}/); if (!m) return;
@@ -87,7 +113,7 @@ function webBrandReceiptRoute_(b) {
 function rcBrand_(b) {
   var who = bstBrand_(b), s = who.settings, list = String(s['Receipt Reader Brands'] || 'Manitui');
   var on = bstOn_(s['Receipt Reader'], false) && (/^\s*all\s*$/i.test(list) || list.split(',').map(bstNorm_).indexOf(bstNorm_(who.name)) >= 0);
-  if (!on) throw webErr_('RECEIPT_OFF', 'ระบบอ่านใบเสร็จยังไม่เปิดให้แบรนด์นี้ กรอกเลขพัสดุแบบเดิมได้เลยค่ะ');
+  if (!on || RC.FREE) throw webErr_('RECEIPT_OFF', 'ระบบอ่านใบเสร็จยังไม่เปิดให้แบรนด์นี้ กรอกเลขพัสดุแบบเดิมได้เลยค่ะ');
   return who;
 }
 function rcModel_() { return String(bstSettings_()['Receipt AI Model'] || RC.MODEL).trim().replace(/[^\w.-]/g, ''); }

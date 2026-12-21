@@ -32,7 +32,7 @@ function world(o = {}) {
     DriveApp: { getFolderById: () => ({ createFile: bl => { const id = 'F' + Object.keys(w.files).length; w.files[id] = bl; return { getId: () => id }; } }), getFileById: id => ({ getBlob: () => ({ getContentType: () => w.files[id].m, getBytes: () => w.files[id].d }) }) },
     UrlFetchApp: { fetch: (u, q) => { w.req = { u, q }; w.calls = (w.calls || 0) + 1; const d = w.ai.shift(); return { getResponseCode: () => w.http, getContentText: () => JSON.stringify({ candidates: [{ content: { parts: [{ text: JSON.stringify(d) }] } }] }) }; } },
     Utilities: { sleep() {}, formatDate: () => '20261221', newBlob: (d, m) => ({ d, m }), base64Decode: s => Array.from(Buffer.from(s, 'base64')), base64Encode: d => Buffer.from(d).toString('base64'), DigestAlgorithm: {}, computeDigest: (_, d) => Array.from(crypto.createHash('sha256').update(Buffer.from(d)).digest()).map(x => x > 127 ? x - 256 : x) } };
-  vm.createContext(ctx); vm.runInContext(SRC, ctx); w.ctx = ctx;
+  vm.createContext(ctx); vm.runInContext(SRC, ctx); w.ctx = ctx; ctx.RC.FREE = !!o.free;
   w.call = b => { try { return ctx.webBrandReceiptRoute_(Object.assign({ key: 'K' }, b)); } catch (e) { return { ok: false, code: e.code, error: e.message }; } };
   w.read = (parcels, x = {}, extra = {}) => { w.ai.push(Object.assign({ is_receipt: true, receipt_total: -1, date: '2026-12-21', parcels }, x)); return w.call(Object.assign({ action: 'brandReceiptRead', photo: photo() }, extra)); };
   w.send = items => w.call({ action: 'brandReceiptConfirm', items });
@@ -87,4 +87,10 @@ let pass = 0, fail = 0; const t = (n, c, i) => { if (c) pass++; else { fail++; c
   t('ALL opens', world({ brand: 'Narris', settings: { 'Receipt Reader Brands': 'ALL' } }).read([P()]).ok); t('other actions untouched', world().call({ action: 'brandShip' }) === null);
   const w = world(); w.http = 503; let r = w.read([P()]); t('AI down', r.code === 'AI_DOWN' && w.calls === 2 && w.rr()[1][12] === 'Error', r); w.http = 403; w.calls = 0; r = w.read([P()]); t('bad key no retry', r.code === 'AI_DOWN' && w.calls === 1 && !/SECRET/.test(JSON.stringify(w.log)));
   t('bad mime', w.call({ action: 'brandReceiptRead', photo: { mime: 'image/gif', data: 'x' } }).code === 'BAD_PHOTO'); }
+// key ฟรี: ห้ามส่งรูปจริง
+{ const w = world({ free: true }); t('free blocks brands', w.call({ action: 'brandReceiptRead', photo: photo() }).code === 'RECEIPT_OFF' && !w.calls); w.ctx.rcTestReal(); t('free blocks real receipts', !w.calls && /ฟรี/.test(w.log.join())); t('ships as free', /FREE: true/.test(SRC));
+  const Q = (tr, c, n, x) => P(Object.assign({ tracking: tr, carrier: c, shipping_paid: n }, x)), A = (...p) => ({ is_receipt: !!p.length, receipt_total: -1, date: '', parcels: p });
+  const ans = [A(Q('TH0112ABCD345E', 'Flash Express', 42)), A(Q('820000000011', 'J&T Express', 28), Q('820000000022', 'J&T Express', 35), Q('820000000033', 'J&T Express', 49)), A(Q('EA 1234 5678 9 TH', 'ไปรษณีย์ไทย', 57, { other_fees: 22 })), A(Q('SPXTH04567890123A', 'SPX Express', 38)), A(), A(Q('TH0299ZYXW876V', 'Flash', 99))];
+  const old = w.ctx.UrlFetchApp.fetch; w.ai = ans; w.ctx.UrlFetchApp.fetch = (u, q) => q ? old(u, q) : { getBlob: () => ({ getBytes: () => [...fs.readFileSync(__dirname + '/receipt-samples/' + u.split('/').pop())] }) };
+  w.log = []; w.ctx.rcTestSample(); t('sample scoring', /ถูก 5 จาก 6/.test(w.log.join('\n')) && w.log.filter(x => x[0] === '✗').length === 1, w.log); }
 console.log(pass + ' ผ่าน · ' + fail + ' ไม่ผ่าน'); process.exit(fail ? 1 : 0);
