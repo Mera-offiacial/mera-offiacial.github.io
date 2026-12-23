@@ -107,6 +107,7 @@ function webBrandReceiptRoute_(b) {
   switch (b && b.action) {
     case 'brandReceiptRead': return rcRead_(b);
     case 'brandReceiptConfirm': return rcConfirm_(b);
+    case 'brandTracking': return trBrand_(b);
     default: return null;
   }
 }
@@ -399,4 +400,112 @@ function tr17Test() {
   var t = r.getContentText(), j = {}; try { j = JSON.parse(t); } catch (e) {}
   if (r.getResponseCode() !== 200 || j.code !== 0) { console.log('เชื่อมไม่ได้ (' + r.getResponseCode() + '): ' + t.slice(0, 300)); return; }
   console.log('เชื่อม 17TRACK ได้ ✓ โควตา: ' + JSON.stringify(j.data));
+}
+
+
+/* ---------- 17TRACK · สถานะพัสดุ (ฝั่งแบรนด์) ----------
+ * ข้อมูลตั้งต้น: แท็บ Brand Payouts (เลขพัสดุที่แบรนด์แจ้งแล้ว และลูกค้ายังไม่กดรับ)
+ * trSync ทุก 3 ชม.: ลงทะเบียนเลขใหม่กับ 17TRACK (1 เลข = 1 โควตา) → ดึงสถานะ → เก็บในแท็บ Tracking
+ * หน้าแบรนด์เรียก action brandTracking → ได้สถานะของเลขพัสดุแบรนด์นั้น
+ * ไม่แตะกติกาโอน: Received At / Eligible At ยังมาจากลูกค้ากดรับของเหมือนเดิม
+ * ติดตั้ง: Run trSetup ครั้งเดียว (สร้างแท็บ + ตั้งเวลา) · ปิด: Run trStop
+ */
+var TR = {
+  TAB: 'Tracking',
+  HEADS: ['Tracking', 'Carrier', 'Orders', 'Brands', 'Registered At', 'Status', 'Sub Status', 'Last Event', 'Last Event At', 'Events JSON', 'Updated At', 'Note'],
+  API: 'https://api.17track.net/track/v2.2/',
+  BATCH: 40,
+  DONE: { Delivered: 1 }
+};
+function trSetup() {
+  trSheet_();
+  ScriptApp.getProjectTriggers().filter(function (t) { return t.getHandlerFunction() === 'trSync'; }).forEach(function (t) { ScriptApp.deleteTrigger(t); });
+  ScriptApp.newTrigger('trSync').timeBased().everyHours(3).create();
+  console.log('ตั้งเวลา trSync ทุก 3 ชั่วโมงแล้ว ✓ · กำลังดึงรอบแรก…');
+  trSync();
+}
+function trStop() {
+  ScriptApp.getProjectTriggers().filter(function (t) { return t.getHandlerFunction() === 'trSync'; }).forEach(function (t) { ScriptApp.deleteTrigger(t); });
+  console.log('หยุดดึงสถานะพัสดุแล้ว');
+}
+function trSheet_() {
+  var ss = webSS_(), sh = ss.getSheetByName(TR.TAB);
+  if (!sh) { sh = ss.insertSheet(TR.TAB); sh.getRange(1, 1, 1, TR.HEADS.length).setValues([TR.HEADS]).setFontWeight('bold'); sh.setFrozenRows(1); }
+  return sh;
+}
+function trRows_(sh) {
+  var n = sh.getLastRow() - 1; if (n < 1) return [];
+  return sh.getRange(2, 1, n, TR.HEADS.length).getValues().map(function (r, i) { var o = { _row: i + 2 }; TR.HEADS.forEach(function (h, j) { o[h] = r[j]; }); return o; });
+}
+function trCall_(path, body) {
+  var k = PropertiesService.getScriptProperties().getProperty('TRACK17_TOKEN');
+  if (!k) throw new Error('ยังไม่มี key 17TRACK');
+  var r = UrlFetchApp.fetch(TR.API + path, { method: 'post', contentType: 'application/json', headers: { '17token': k }, payload: JSON.stringify(body), muteHttpExceptions: true });
+  var j = {}; try { j = JSON.parse(r.getContentText()); } catch (e) {}
+  if (r.getResponseCode() !== 200 || j.code !== 0) throw new Error('17TRACK ' + path + ' ' + r.getResponseCode() + ': ' + r.getContentText().slice(0, 200));
+  return j.data || {};
+}
+// เลขพัสดุที่ยังต้องติดตาม: แจ้งส่งแล้ว ลูกค้ายังไม่กดรับ ยังไม่โอน/คืนเงิน
+function trActive_() {
+  var sh = webSS_().getSheetByName('Brand Payouts'); if (!sh || sh.getLastRow() < 2) return {};
+  var H = webHeads_(sh), v = sh.getRange(2, 1, sh.getLastRow() - 1, H.length).getValues(), ix = function (h) { return H.indexOf(h); }, out = {};
+  v.forEach(function (r) {
+    var raw = String(r[ix('Tracking Number')] || '').trim(), st = String(r[ix('Status')] || '');
+    if (!raw || r[ix('Received At')] || /Paid Out|Refund|Cancel/i.test(st)) return;
+    raw.split(/[,\s]+/).map(function (t) { return t.toUpperCase().replace(/[^A-Z0-9]/g, ''); }).filter(function (t) { return /^[A-Z0-9]{8,30}$/.test(t); }).forEach(function (t) {
+      var x = out[t] || (out[t] = { orders: [], brands: [], carrier: String(r[ix('Shipping Company')] || '').trim() });
+      var id = String(r[ix('Order ID')]), b = String(r[ix('Brand')]);
+      if (x.orders.indexOf(id) < 0) x.orders.push(id);
+      if (x.brands.indexOf(b) < 0) x.brands.push(b);
+    });
+  });
+  return out;
+}
+function trSync() {
+  var lock = LockService.getScriptLock(); if (!lock.tryLock(1000)) return;
+  try {
+    var sh = trSheet_(), act = trActive_(), rows = trRows_(sh), byT = {}, now = new Date();
+    rows.forEach(function (r) { byT[String(r.Tracking).replace(/^'/, '')] = r; });
+    // 1) ลงทะเบียนเลขใหม่
+    var fresh = Object.keys(act).filter(function (t) { return !byT[t]; });
+    for (var i = 0; i < fresh.length; i += TR.BATCH) {
+      var part = fresh.slice(i, i + TR.BATCH), d = {};
+      try { d = trCall_('register', part.map(function (t) { return { number: t }; })); } catch (e) { console.warn(e.message); }
+      var rej = {}; (d.rejected || []).forEach(function (x) { rej[x.number] = x.error || {}; });
+      part.forEach(function (t) {
+        var e = rej[t], dup = e && /already|registered/i.test(String(e.message || ''));
+        sh.appendRow(["'" + t, act[t].carrier, act[t].orders.join(', '), act[t].brands.join(', '), now, e && !dup ? 'Rejected' : 'NotFound', '', '', '', '', now, e && !dup ? String(e.message || e.code || '').slice(0, 200) : '']);
+      });
+    }
+    rows = trRows_(sh); byT = {};
+    rows.forEach(function (r) { byT[String(r.Tracking).replace(/^'/, '')] = r; });
+    // 2) ดึงสถานะของเลขที่ยังเปิดอยู่
+    var ask = Object.keys(act).filter(function (t) { var r = byT[t]; return r && r.Status !== 'Rejected' && !TR.DONE[r.Status]; });
+    for (var k = 0; k < ask.length; k += TR.BATCH) {
+      var got = {};
+      try { (trCall_('gettrackinfo', ask.slice(k, k + TR.BATCH).map(function (t) { return { number: t }; })).accepted || []).forEach(function (x) { got[x.number] = x; }); } catch (e) { console.warn(e.message); continue; }
+      ask.slice(k, k + TR.BATCH).forEach(function (t) {
+        var x = got[t], r = byT[t]; if (!x || !r) return;
+        var ti = x.track_info || {}, ls = ti.latest_status || {}, le = ti.latest_event || {}, pv = ((ti.tracking || {}).providers || [])[0] || {};
+        var ev = (pv.events || []).slice(0, 25).map(function (e) { return { t: String(e.description || ''), l: String(e.location || ''), at: String(e.time_iso || e.time_utc || '') }; });
+        var v = [String(ls.status || 'NotFound'), String(ls.sub_status || ''), String(le.description || '') + (le.location ? ' · ' + le.location : ''), String(le.time_iso || le.time_utc || ''), JSON.stringify(ev).slice(0, 45000), now];
+        sh.getRange(r._row, TR.HEADS.indexOf('Status') + 1, 1, 6).setValues([v]);
+        sh.getRange(r._row, TR.HEADS.indexOf('Orders') + 1, 1, 2).setValues([[act[t].orders.join(', '), act[t].brands.join(', ')]]);
+      });
+    }
+    PropertiesService.getScriptProperties().setProperty('TRACK17_SYNC', String(now.getTime()));
+    console.log('trSync: ใหม่ ' + fresh.length + ' · อัปเดต ' + ask.length);
+  } finally { lock.releaseLock(); }
+}
+// หน้าแบรนด์: สถานะพัสดุของแบรนด์ (key = เลขพัสดุ)
+function trBrand_(b) {
+  var who = bstBrand_(b), me = bstNorm_(who.name), sh = webSS_().getSheetByName(TR.TAB), out = {};
+  (sh ? trRows_(sh) : []).forEach(function (r) {
+    if (String(r.Brands).split(',').map(bstNorm_).indexOf(me) < 0) return;
+    var ev = []; try { ev = JSON.parse(r['Events JSON'] || '[]'); } catch (e) {}
+    out[String(r.Tracking).replace(/^'/, '')] = { status: String(r.Status || 'NotFound'), sub: String(r['Sub Status'] || ''), last: String(r['Last Event'] || ''), lastAt: String(r['Last Event At'] || ''),
+      since: r['Registered At'] ? new Date(r['Registered At']).getTime() : 0, events: ev, orders: String(r.Orders || '') };
+  });
+  var at = Number(PropertiesService.getScriptProperties().getProperty('TRACK17_SYNC') || 0);
+  return { ok: true, syncedAt: at, items: out };
 }
