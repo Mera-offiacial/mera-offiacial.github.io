@@ -379,3 +379,24 @@ function rcHold_(orderId, brand, note) {
   }
   return false;
 }
+
+/* ---------- 17TRACK (ติดตามสถานะพัสดุ) · เก็บ key ----------
+ * 1. วาง Access Key จาก 17TRACK (Settings → Security → Access Key) ใน TR17_KEY_PASTE → Save
+ * 2. Run tr17SaveKey → ลบ key ใน TR17_KEY_PASTE ให้เหลือ '' → Save
+ * 3. Run tr17Test → ดูโควตาที่เหลือใน Execution log (ไม่แสดง key)
+ */
+var TR17_KEY_PASTE = '';   // ← วาง key ชั่วคราว แล้วลบออกหลังรัน tr17SaveKey
+function tr17SaveKey() {
+  var k = String(TR17_KEY_PASTE || '').trim(), p = PropertiesService.getScriptProperties();
+  if (!k) { console.log('ยังไม่ได้วาง key ใน TR17_KEY_PASTE · มี key เก็บไว้แล้ว: ' + (p.getProperty('TRACK17_TOKEN') ? 'ใช่' : 'ไม่')); return; }
+  p.setProperty('TRACK17_TOKEN', k);
+  console.log('เก็บ key 17TRACK แล้ว ✓ ตอนนี้ลบ key ใน TR17_KEY_PASTE ให้เหลือ \'\' แล้วกด Save');
+}
+function tr17Test() {
+  var k = PropertiesService.getScriptProperties().getProperty('TRACK17_TOKEN');
+  if (!k) { console.log('ยังไม่มี key · ทำข้อ 1–2 ก่อน'); return; }
+  var r = UrlFetchApp.fetch('https://api.17track.net/track/v2.2/getquota', { method: 'post', contentType: 'application/json', headers: { '17token': k }, payload: '{}', muteHttpExceptions: true });
+  var t = r.getContentText(), j = {}; try { j = JSON.parse(t); } catch (e) {}
+  if (r.getResponseCode() !== 200 || j.code !== 0) { console.log('เชื่อมไม่ได้ (' + r.getResponseCode() + '): ' + t.slice(0, 300)); return; }
+  console.log('เชื่อม 17TRACK ได้ ✓ โควตา: ' + JSON.stringify(j.data));
+}
