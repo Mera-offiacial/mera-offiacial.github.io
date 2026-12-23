@@ -504,18 +504,18 @@ function trSync() {
         sh.getRange(r._row, TR.HEADS.indexOf('Orders') + 1, 1, 2).setValues([[act[t].orders.join(', '), act[t].brands.join(', ')]]);
       });
     }
-    try { trAlerts_(sh); } catch (e) { console.warn('trAlerts_ ' + e.message); }
+    try { trAlerts_(sh, act); } catch (e) { console.warn('trAlerts_ ' + e.message); }
     PropertiesService.getScriptProperties().setProperty('TRACK17_SYNC', String(now.getTime()));
     console.log('trSync: ใหม่ ' + fresh.length + ' · อัปเดต ' + ask.length);
   } finally { lock.releaseLock(); }
 }
 // แจ้งทีมในกลุ่มแอดมิน LINE เฉพาะพัสดุที่มีปัญหา · แจ้งครั้งเดียวต่อปัญหา (ปัญหาเปลี่ยน = แจ้งใหม่)
-function trAlerts_(sh) {
+function trAlerts_(sh, act) {
   var P = PropertiesService.getScriptProperties(), seen = {}; try { seen = JSON.parse(P.getProperty('TRACK17_ALERTED') || '{}'); } catch (e) {}
   var now = Date.now(), L = { Exception: 'ตีกลับ / ขนส่งแจ้งปัญหา', DeliveryFailure: 'นำจ่ายไม่สำเร็จ', AvailableForPickup: 'รอลูกค้ารับที่สาขา', Expired: 'ขนส่งไม่อัปเดตนาน', NotFound: 'ขนส่งยังไม่พบเลขพัสดุเกิน 2 วัน' }, msg = [], keep = {};
   trRows_(sh).forEach(function (r) {
     var t = String(r.Tracking).replace(/^'/, ''), st = String(r.Status || ''), reg = r['Registered At'] ? new Date(r['Registered At']).getTime() : now;
-    var bad = L[st] && !(st === 'NotFound' && now - reg < 2 * 864e5);
+    var bad = act[t] && L[st] && !(st === 'NotFound' && now - reg < 2 * 864e5);
     if (!bad) return;
     keep[t] = st;
     if (seen[t] === st) return;
