@@ -4,8 +4,8 @@
 - โลโก้ + ชื่อร้านกดเข้าหน้าร้านได้ ย้อนกลับ = กลับตะกร้า/ออเดอร์เดิม ติ๊กเท่าเดิม (`MERA_CHECKOUT.shopOf` / `openShop` อยู่ใน app.js)
 - ออเดอร์: 1 การ์ดต่อ 1 ร้าน (สถานะ เลขพัสดุ ปุ่มรับของ) · กด "ได้รับของแล้ว" จากหน้ารายการได้ · กดรับแล้วยังแจ้งปัญหาได้ 3 วัน · ถ้า `myOrders` ไม่มี items หน้าเว็บขอ `order` ของออเดอร์ที่ยังไม่จบเพิ่ม (ไม่เกิน 4 ใบ)
 - **ค่าส่งที่ตกลง (23 ธ.ค.): 35 บาทต่อร้าน** · สมาชิก N คนแรก (สิทธิ์ส่งฟรี) = ฟรีทุกร้าน **เฉพาะออเดอร์แรก** · เคยสั่งบนเว็บแล้ว = 35 บาท/ร้านทันที (ออเดอร์ Cancelled ไม่นับ · ออเดอร์ Group Buy ใน LINE ไม่นับ) · โค้ด FREESHIP ลด 35 บาท = 1 ร้าน
-- Apps Script "Inventory + GB": แก้และ**บันทึกแล้ว 23 ธ.ค. 16:14 แต่ยังไม่ Deploy** · Web_Cart.gs `webCartPrice_` (คูณจำนวนร้าน + ส่ง `price.shops`) · Web_Order.gs `webShipping_` + ฟังก์ชันใหม่ `webHasOrdered_` · ต่างจาก Version 68 รวม 3 ไฟล์ (อีกไฟล์คือร่าง Web_BrandReceipt.gs 15:57) · ต้อง Deploy > Manage deployments > Edit > New version (ห้าม New deployment) · ย้อนกลับ = เลือก Version 68
-- ห้ามเปลี่ยนหน้าตะกร้าบนเว็บจริงก่อนหลังบ้าน Deploy
+- Apps Script "Inventory + GB": แก้และ **Deploy แล้ว 23 ธ.ค.** (ตรวจ quoteCart จริง: 1 ร้าน 35 · 2 ร้าน 70 · 3 ร้าน 105) · Web_Cart.gs `webCartPrice_` (คูณจำนวนร้าน + ส่ง `price.shops`) · Web_Order.gs `webShipping_` + ฟังก์ชันใหม่ `webHasOrdered_` · ต่างจาก Version 68 รวม 3 ไฟล์ (อีกไฟล์คือร่าง Web_BrandReceipt.gs 15:57) · ย้อนกลับ = เลือก Version 68
+- หน้าตะกร้าเว็บจริงยังเป็นแบบเดิม รอคุณวีวี่ลองสั่งที่ /staging-shop/ แล้วอนุมัติ
 - Apps Script ใหม่ `tools/apps-script/Web_Receipt.gs` (ปุ่มรับของใน LINE + ถามอัตโนมัติ) · วิธีติดตั้งอยู่หัวไฟล์ · **พักไว้ก่อน ไม่ต้องติดตั้ง (22 ธ.ค.)** · ทดสอบ `test_receipt.js` 17 กรณี (ชีต/LINE จำลอง)
 - ขึ้นเว็บจริง: เปลี่ยนชื่อไฟล์ checkout / app ใน `index.html` เป็น 2 ไฟล์นี้ · ย้อนกลับ = เปลี่ยนคืนเป็น a9b67877 / 13613260
 
