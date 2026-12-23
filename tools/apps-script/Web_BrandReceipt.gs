@@ -453,7 +453,7 @@ function trActive_() {
     var raw = String(r[ix('Tracking Number')] || '').trim(), st = String(r[ix('Status')] || '');
     if (!raw || r[ix('Received At')] || /Paid Out|Refund|Cancel/i.test(st)) return;
     raw.split(/[,\s]+/).map(function (t) { return t.toUpperCase().replace(/[^A-Z0-9]/g, ''); }).filter(function (t) { return /^[A-Z0-9]{8,30}$/.test(t); }).forEach(function (t) {
-      var x = out[t] || (out[t] = { orders: [], brands: [], carrier: String(r[ix('Shipping Company')] || '').trim() });
+      var x = out[t] || (out[t] = { orders: [], brands: [], carrier: String(r[ix('Shipping Company')] || '').trim(), shipped: r[ix('Shipped At')] ? new Date(r[ix('Shipped At')]).getTime() : 0 });
       var id = String(r[ix('Order ID')]), b = String(r[ix('Brand')]);
       if (x.orders.indexOf(id) < 0) x.orders.push(id);
       if (x.brands.indexOf(b) < 0) x.brands.push(b);
@@ -514,7 +514,7 @@ function trAlerts_(sh, act) {
   var P = PropertiesService.getScriptProperties(), seen = {}; try { seen = JSON.parse(P.getProperty('TRACK17_ALERTED') || '{}'); } catch (e) {}
   var now = Date.now(), L = { Exception: 'ตีกลับ / ขนส่งแจ้งปัญหา', DeliveryFailure: 'นำจ่ายไม่สำเร็จ', AvailableForPickup: 'รอลูกค้ารับที่สาขา', Expired: 'ขนส่งไม่อัปเดตนาน', NotFound: 'ขนส่งยังไม่พบเลขพัสดุเกิน 2 วัน' }, msg = [], keep = {};
   trRows_(sh).forEach(function (r) {
-    var t = String(r.Tracking).replace(/^'/, ''), st = String(r.Status || ''), reg = r['Registered At'] ? new Date(r['Registered At']).getTime() : now;
+    var t = String(r.Tracking).replace(/^'/, ''), st = String(r.Status || ''), reg = (act[t] && act[t].shipped) || (r['Registered At'] ? new Date(r['Registered At']).getTime() : now);
     var bad = act[t] && L[st] && !(st === 'NotFound' && now - reg < 2 * 864e5);
     if (!bad) return;
     keep[t] = st;
