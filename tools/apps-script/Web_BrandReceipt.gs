@@ -461,20 +461,31 @@ function trActive_() {
   });
   return out;
 }
+// รหัสขนส่งของ 17TRACK (จากหน้ารายชื่อขนส่งของ 17TRACK) · ดูจากรูปแบบเลขก่อน แล้วค่อยดูชื่อที่แบรนด์เลือก
+function trCarrier_(name, t) {
+  if (/^[A-Z]{2}\d{9}TH$/.test(t)) return 20041;          // ไปรษณีย์ไทย
+  if (/^SPXTH/.test(t)) return 100410;                     // Shopee Xpress (TH)
+  if (/^TH[0-9A-Z]{10,16}$/.test(t)) return 100235;        // Flash Express (TH)
+  if (/^\d{12}$/.test(t)) return 100271;                   // J&T Express (TH)
+  if (/^(KEX|KER)/.test(t)) return 100236;                 // Kerry / KEX (TH)
+  var n = String(name || '');
+  return /flash|แฟลช/i.test(n) ? 100235 : /j\s*&?\s*t|เจแอนด์ที/i.test(n) ? 100271 : /spx|shopee/i.test(n) ? 100410 : /kerry|kex|เคอรี่/i.test(n) ? 100236 : /ไปรษณีย์|thailand\s*post|ems/i.test(n) ? 20041 : 0;
+}
 function trSync() {
   var lock = LockService.getScriptLock(); if (!lock.tryLock(1000)) return;
   try {
     var sh = trSheet_(), act = trActive_(), rows = trRows_(sh), byT = {}, now = new Date();
     rows.forEach(function (r) { byT[String(r.Tracking).replace(/^'/, '')] = r; });
-    // 1) ลงทะเบียนเลขใหม่
-    var fresh = Object.keys(act).filter(function (t) { return !byT[t]; });
+    // 1) ลงทะเบียนเลขใหม่ (และเลขที่เคยถูกปฏิเสธ) · ส่งรหัสขนส่งไปด้วย 17TRACK เดาเองไม่ได้ทุกเจ้า
+    var fresh = Object.keys(act).filter(function (t) { return !byT[t] || byT[t].Status === 'Rejected'; });
     for (var i = 0; i < fresh.length; i += TR.BATCH) {
       var part = fresh.slice(i, i + TR.BATCH), d = {};
-      try { d = trCall_('register', part.map(function (t) { return { number: t }; })); } catch (e) { console.warn(e.message); }
+      try { d = trCall_('register', part.map(function (t) { var c = trCarrier_(act[t].carrier, t); return c ? { number: t, carrier: c } : { number: t }; })); } catch (e) { console.warn(e.message); }
       var rej = {}; (d.rejected || []).forEach(function (x) { rej[x.number] = x.error || {}; });
       part.forEach(function (t) {
-        var e = rej[t], dup = e && /already|registered/i.test(String(e.message || ''));
-        sh.appendRow(["'" + t, act[t].carrier, act[t].orders.join(', '), act[t].brands.join(', '), now, e && !dup ? 'Rejected' : 'NotFound', '', '', '', '', now, e && !dup ? String(e.message || e.code || '').slice(0, 200) : '']);
+        var e = rej[t], dup = e && /already|registered/i.test(String(e.message || '')), st = e && !dup ? 'Rejected' : 'NotFound', note = e && !dup ? String(e.message || e.code || '').slice(0, 200) : '';
+        if (byT[t]) sh.getRange(byT[t]._row, TR.HEADS.indexOf('Status') + 1).setValue(st), sh.getRange(byT[t]._row, TR.HEADS.indexOf('Note') + 1).setValue(note), sh.getRange(byT[t]._row, TR.HEADS.indexOf('Registered At') + 1).setValue(now);
+        else sh.appendRow(["'" + t, act[t].carrier, act[t].orders.join(', '), act[t].brands.join(', '), now, st, '', '', '', '', now, note]);
       });
     }
     rows = trRows_(sh); byT = {};
