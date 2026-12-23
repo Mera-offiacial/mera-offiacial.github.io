@@ -362,6 +362,7 @@ function rcConfirmOne_(key, who, it, sh, ord) {
   }
   rcSet_(sh, row._row, { Status: 'Confirmed', 'Final Orders': ids.join(', '), 'Final Carrier': company, 'Final Tracking': rcTxt_(trk), 'Final Cost': cost, Changed: hand ? 'manual' : ch.join(', '), 'Confirmed At': new Date() });
   var why = hand ? 'แบรนด์กรอกค่าส่งเอง' : ch.indexOf('cost') >= 0 ? 'แบรนด์แก้ค่าส่งจากที่ AI อ่าน (' + (row.Cost === '' ? 'อ่านไม่ได้' : row.Cost) + ' → ' + cost + ')' : /sum_mismatch/.test(row.Note) ? 'ยอดรวมในใบเสร็จไม่ตรงกับค่าส่งแต่ละพัสดุ' : '';
+  if (it.mismatch) why = ['ผู้รับในใบเสร็จไม่ตรงกับออเดอร์ (แบรนด์ยืนยันว่าถูก): ' + String(it.mismatch).slice(0, 160), why].filter(String).join(' · ');
   var held = !why || rcHold_(ids[0], who.name, why + ' · ตรวจใบเสร็จก่อนโอน');
   if (!held) { console.error('rcHold_ ไม่พบแถว ' + ids[0]); rcSet_(sh, row._row, { Note: 'ต้องตรวจค่าส่งเอง: ' + why }); }
   return { ok: true, rowId: row['Row ID'], orderIds: ids, review: !!why || cost > (Number(who.settings['Brand Shipping Max']) || 100) };
