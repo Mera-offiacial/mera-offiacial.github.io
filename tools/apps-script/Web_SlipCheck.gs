@@ -120,18 +120,45 @@ function scCheck_(r, used) {
   return { result: why.length ? 'review' : 'pass', reasons: why, ai: ai, tokens: res.tokens };
 }
 
-/** ผู้รับตรงถ้า: เลขท้ายบัญชี/พร้อมเพย์ที่เห็นในสลิปตรงกับ PROMPTPAY_ID หรือ ชื่อบัญชีตรงกับ PAYMENT_ACCOUNT_NAME */
+/**
+ * ผู้รับตรงถ้าชื่อตรง และเลขบัญชีที่เห็นในสลิปตรง (24 ธ.ค. 2026: เลิกเทียบชื่อแค่ 4 ตัวแรก)
+ *   ชื่อ: PAYMENT_ACCOUNT_NAME (ไทย) หรือ PAYMENT_ACCOUNT_NAME_EN (อังกฤษ) · ชื่อต้นตรงทั้งคำ นามสกุลย่อได้ เพราะบางธนาคารตัดท้าย
+ *   เลขบัญชี: PROMPTPAY_ID หรือ PAYMENT_ACCOUNT_NO (หลายเลขคั่นด้วย , · ใส่ x แทนหลักที่ไม่รู้ได้)
+ *   สลิปไม่โชว์เลข หรือยังไม่ได้ตั้งเลขไว้ = ชื่อกับนามสกุลต้องตรงเต็ม
+ */
 function scReceiverOk_(ai) {
-  var pp = String(webProp_('PROMPTPAY_ID', '')).replace(/\D/g, '');
-  var acc = String(ai.receiverAccount || '').replace(/[^0-9]/g, '');
-  if (pp && acc.length >= 3 && pp.slice(-acc.length) === acc) return true;   // สลิปมักโชว์แค่เลขท้าย เช่น xxx-xxx-1234
-  var got = scNameKey_(ai.receiverName);
-  if (!got) return false;
-  // ชื่อไทย (PAYMENT_ACCOUNT_NAME) และชื่ออังกฤษ (PAYMENT_ACCOUNT_NAME_EN) เพราะบางธนาคารพิมพ์ชื่อผู้รับเป็นอังกฤษ
-  return [webProp_('PAYMENT_ACCOUNT_NAME', ''), webProp_('PAYMENT_ACCOUNT_NAME_EN', '')].some(function (n) {
-    var want = scNameKey_(n);
-    return want && (want.indexOf(got) >= 0 || got.indexOf(want) >= 0 || (got.length >= 4 && want.indexOf(got.slice(0, 4)) >= 0));
-  });
+  var name = [webProp_('PAYMENT_ACCOUNT_NAME', ''), webProp_('PAYMENT_ACCOUNT_NAME_EN', '')]
+    .reduce(function (best, n) { return Math.max(best, scNameMatch_(ai.receiverName, n)); }, 0);
+  if (!name) return false;
+  var seen = scAccMask_(ai.receiverAccount);
+  var known = (webProp_('PROMPTPAY_ID', '') + ',' + webProp_('PAYMENT_ACCOUNT_NO', '')).split(',').map(scAccMask_).filter(function (k) { return /\d/.test(k); });
+  if (!/\d/.test(seen) || !known.length) return name === 2;
+  return known.some(function (k) { return scAccMatch_(seen, k); });
+}
+/** 2 = ชื่อ+นามสกุลตรงเต็ม · 1 = ชื่อต้นตรง นามสกุลถูกย่อ · 0 = ไม่ตรง */
+function scNameMatch_(got, want) {
+  var g = scNameParts_(got), w = scNameParts_(want);
+  if (!g.length || !w.length || g[0] !== w[0]) return 0;
+  var gs = g.slice(1).join(''), ws = w.slice(1).join('');
+  if (gs === ws) return 2;
+  return gs && ws.indexOf(gs) === 0 ? 1 : 0;
+}
+function scNameParts_(v) {
+  return String(v || '').normalize('NFC').toLowerCase().replace(/[*•]/g, '').trim()
+    .replace(/^(นางสาว|น\.\s*ส\.|นาย|นาง|(miss|mrs|ms|mr)(\.|\s))\s*/, '').split(/[\s.]+/).filter(String);
+}
+/** เหลือแค่ตัวเลขกับ x (หลักที่ถูกปิด) */
+function scAccMask_(v) { return String(v || '').replace(/[*•X]/g, 'x').replace(/[^0-9x]/g, ''); }
+/** เทียบตามตำแหน่งจากขวา: xxx-x-x1234-x ปิดหลักสุดท้าย จึงเทียบแค่ท้ายเลขไม่ได้ · ต้องเห็นตรงกันอย่างน้อย 3 หลัก */
+function scAccMatch_(a, b) {
+  var hit = 0;
+  for (var i = 1; i <= Math.min(a.length, b.length); i++) {
+    var x = a[a.length - i], y = b[b.length - i];
+    if (x === 'x' || y === 'x') continue;
+    if (x !== y) return false;
+    hit++;
+  }
+  return hit >= 3;
 }
 
 /* ---------- ทำตามผล ---------- */
@@ -185,7 +212,6 @@ function scSlipBlob_(url) {
   return DriveApp.getFileById(m[0]).getBlob();
 }
 function scRefKey_(v) { return String(v || '').toUpperCase().replace(/[^A-Z0-9]/g, ''); }
-function scNameKey_(v) { return String(v || '').toLowerCase().replace(/บริษัท|บจก\.?|บจ\.?|จำกัด|นาย|นางสาว|นาง|น\.ส\.|mr\.?|ms\.?|mrs\.?|co\.?|ltd\.?|company|limited|x+|[\s.\-()]/g, ''); }
 function scBaht_(n) { return '฿' + Number(n || 0).toLocaleString('en-US', { maximumFractionDigits: 2 }); }
 function scFmt_(d) { return d && !isNaN(d) ? Utilities.formatDate(d, SC.TZ, 'd MMM HH:mm') : '-'; }
 
@@ -208,7 +234,9 @@ function scDone_(sh) {
 }
 function scUsedRefs_(sh) {
   var u = {};
-  scRows_(sh || scSheet_()).forEach(function (x) { var k = scRefKey_(x['Ref']); if (k && !u[k]) u[k] = x['Order ID']; });
+  sh = sh || webSS_().getSheetByName(SC.TAB);   // ไม่สร้างแท็บเอง ให้ scTestOne อ่านอย่างเดียวจริง
+  if (!sh) return u;
+  scRows_(sh).forEach(function (x) { var k = scRefKey_(x['Ref']); if (k && !u[k]) u[k] = x['Order ID']; });
   return u;
 }
 function scRow_(r, url, mode, out, action) {
