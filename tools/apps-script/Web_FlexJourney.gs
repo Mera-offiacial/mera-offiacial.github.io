@@ -39,7 +39,7 @@ function webJourneyFlex_(r, kind) {
       kv: ['ยอดชำระ', jcBaht_(r['Total'])], alt: 'ได้รับออเดอร์แล้ว' },
     confirmed: { at: 1, c: JC.G, tag: 'ยืนยันแล้ว', title: 'ชำระเงินเรียบร้อย',
       text: multiBrand ? 'แต่ละแบรนด์กำลังแพ็กของ สินค้าอาจมาแยกกล่องตามแบรนด์ จะแจ้งเลขพัสดุเมื่อส่งแล้ว' : 'แบรนด์กำลังแพ็กของ จะแจ้งเลขพัสดุเมื่อส่งแล้ว',
-      kv: ['คาดว่าจะได้รับ', eta.label], alt: 'ยืนยันออเดอร์แล้ว' },
+      kv: ['คาดว่าจะได้รับ', jcEta_(eta.label)], alt: 'ยืนยันออเดอร์แล้ว' },
     rejected: { at: 0, c: JC.Y, tag: 'ต้องแนบใหม่', title: 'สลิปไม่ผ่าน',
       text: (r['Reject Reason'] ? String(r['Reject Reason']) + ' ' : '') + 'แนบสลิปใหม่ หรือทักแอดมินในแชทนี้ได้',
       kv: ['ยอดชำระ', jcBaht_(r['Total'])], btn: 'แนบสลิปใหม่', primary: true, alt: 'สลิปไม่ผ่าน กรุณาแนบใหม่' },
@@ -47,12 +47,12 @@ function webJourneyFlex_(r, kind) {
       text: 'หากโอนเงินแล้ว ทีม Mera จะติดต่อเรื่องคืนเงินในแชทนี้', kv: ['ยอดชำระ', jcBaht_(r['Total'])], noBtn: true, alt: 'ยกเลิกออเดอร์แล้ว' },
     shipped: { at: 2, c: JC.R, tag: 'จัดส่งแล้ว', title: 'แบรนด์ส่งของแล้ว',
       text: (r._shipTotal > 1 ? 'ส่งแล้ว ' + r._shipDone + ' จาก ' + r._shipTotal + ' แบรนด์' + (r._shipDone < r._shipTotal ? ' แบรนด์ที่เหลือจะแจ้งแยก · ' : ' ครบทุกแบรนด์ · ') : '') + 'เราจะแจ้งอีกครั้งตอนพัสดุออกนำจ่าย',
-      kv: ['ส่งเมื่อ', jcDate_(new Date(), 'd MMM')], trk: true, btn: 'ยืนยันได้รับของ', alt: 'จัดส่งสินค้าแล้ว' },
+      kv: ['ส่งเมื่อ', jcDate_(new Date())], trk: true, btn: 'ยืนยันได้รับของ', alt: 'จัดส่งสินค้าแล้ว' },
     outfordelivery: { at: 3, c: JC.R, tag: 'นำจ่ายวันนี้', title: 'พัสดุกำลังนำจ่ายวันนี้',
-      text: 'โปรดเตรียมรับของนะคะ', kv: ['อัปเดตจากขนส่ง', jcDate_(r._eventAt, 'HH:mm') + ' น.'], trk: true, alt: 'พัสดุกำลังนำจ่ายวันนี้' },
+      text: 'โปรดเตรียมรับของนะคะ', kv: ['อัปเดตจากขนส่ง', jcDate_(r._eventAt, true)], trk: true, alt: 'พัสดุกำลังนำจ่ายวันนี้' },
     delivered: { at: 4, c: JC.G, tag: 'ส่งถึงแล้ว', title: 'ส่งถึงแล้ว',
       text: 'ได้รับของครบแล้ว กดยืนยันรับของได้เลย มีปัญหาตอบกลับข้อความนี้ได้',
-      kv: ['ถึงเมื่อ', jcDate_(r._eventAt, 'd MMM HH:mm')], trk: true, btn: 'ยืนยันรับของ', primary: true, alt: 'พัสดุส่งถึงแล้ว' }
+      kv: ['ถึงเมื่อ', jcDate_(r._eventAt, true)], trk: true, btn: 'ยืนยันรับของ', primary: true, alt: 'พัสดุส่งถึงแล้ว' }
   }[kind];
   if (!K) throw new Error('unknown kind ' + kind);
 
@@ -114,7 +114,14 @@ function jcKv_(k, v) {
 }
 function jcItemName_(it) { return [it.name || it.sku, it.color].filter(Boolean).join(' · ') + (Number(it.qty) > 1 ? ' ×' + it.qty : ''); }
 function jcBaht_(n) { return '฿' + Number(n || 0).toLocaleString('en-US', { maximumFractionDigits: 2 }); }
-function jcDate_(d, f) { d = d ? new Date(d) : new Date(); if (isNaN(d.getTime())) d = new Date(); return Utilities.formatDate(d, JC.TZ, f); }
+var JC_MONTHS = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
+/** วันที่แบบไทย มีปี พ.ศ.: withTime → '27 ธ.ค. 2569 · 14:20 น.' */
+function jcDate_(d, withTime) {
+  d = d ? new Date(d) : new Date(); if (isNaN(d.getTime())) d = new Date();
+  var p = Utilities.formatDate(d, JC.TZ, 'd|M|yyyy|HH:mm').split('|');
+  return p[0] + ' ' + JC_MONTHS[Number(p[1]) - 1] + ' ' + (Number(p[2]) + 543) + (withTime ? ' · ' + p[3] + ' น.' : '');
+}
+function jcEta_(label) { label = String(label || '-'); return /\d{4}/.test(label) || label === '-' ? label : label + ' ' + (Number(Utilities.formatDate(new Date(), JC.TZ, 'yyyy')) + 543); }
 
 /* ---------- นำจ่าย / ส่งถึงแล้ว: trSync เรียกหลังอัปเดตสถานะ ---------- */
 function jcTrackNotify_(sh, act) {
