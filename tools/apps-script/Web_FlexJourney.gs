@@ -156,3 +156,15 @@ function jcPreview() {
     console.log(webPush_(gid, kinds.slice(i, i + 5).map(function (k) { return webJourneyFlex_(r, k); })));
   }
 }
+
+/** ตรวจว่า LINE รับการ์ดทุกแบบได้ (ไม่ส่งหาใคร: ใช้ endpoint validate ของ LINE) */
+function jcValidate() {
+  var token = (typeof gbToken_ === 'function') ? gbToken_() : webProp_('LINE_CHANNEL_ACCESS_TOKEN', '');
+  var r = { 'Order ID': 'MO-TEST', 'Total': 1290, 'Created At': new Date(), 'Brand': 'Narris', 'Product Name': 'Hobo Bag', 'Color': 'ดำ', 'Qty': 1,
+    'Tracking Number': '820000000099', 'Shipping Company': 'J&T Express', 'Reject Reason': 'ยอดไม่ตรง', _eventAt: new Date() };
+  ['received', 'confirmed', 'shipped', 'outfordelivery', 'delivered', 'rejected', 'cancelled'].forEach(function (k) {
+    var res = UrlFetchApp.fetch('https://api.line.me/v2/bot/message/validate/push', { method: 'post', contentType: 'application/json', muteHttpExceptions: true,
+      headers: { Authorization: 'Bearer ' + token }, payload: JSON.stringify({ messages: [webJourneyFlex_(r, k)] }) });
+    console.log(k + ': ' + res.getResponseCode() + ' ' + res.getContentText().slice(0, 300));
+  });
+}
