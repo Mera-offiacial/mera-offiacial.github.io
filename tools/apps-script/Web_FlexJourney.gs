@@ -115,13 +115,13 @@ function jcKv_(k, v) {
 function jcItemName_(it) { return [it.name || it.sku, it.color].filter(Boolean).join(' · ') + (Number(it.qty) > 1 ? ' ×' + it.qty : ''); }
 function jcBaht_(n) { return '฿' + Number(n || 0).toLocaleString('en-US', { maximumFractionDigits: 2 }); }
 var JC_MONTHS = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
-/** วันที่แบบไทย มีปี พ.ศ.: withTime → '27 ธ.ค. 2569 · 14:20 น.' */
+/** วันที่แบบไทย มีปี ค.ศ.: withTime → '27 ธ.ค. 2026 · 14:20 น.' */
 function jcDate_(d, withTime) {
   d = d ? new Date(d) : new Date(); if (isNaN(d.getTime())) d = new Date();
   var p = Utilities.formatDate(d, JC.TZ, 'd|M|yyyy|HH:mm').split('|');
-  return p[0] + ' ' + JC_MONTHS[Number(p[1]) - 1] + ' ' + (Number(p[2]) + 543) + (withTime ? ' · ' + p[3] + ' น.' : '');
+  return p[0] + ' ' + JC_MONTHS[Number(p[1]) - 1] + ' ' + p[2] + (withTime ? ' · ' + p[3] + ' น.' : '');
 }
-function jcEta_(label) { label = String(label || '-'); return /\d{4}/.test(label) || label === '-' ? label : label + ' ' + (Number(Utilities.formatDate(new Date(), JC.TZ, 'yyyy')) + 543); }
+function jcEta_(label) { label = String(label || '-'); return /\d{4}/.test(label) || label === '-' ? label : label + ' ' + Utilities.formatDate(new Date(), JC.TZ, 'yyyy'); }
 
 /* ---------- นำจ่าย / ส่งถึงแล้ว: trSync เรียกหลังอัปเดตสถานะ ---------- */
 function jcTrackNotify_(sh, act) {
